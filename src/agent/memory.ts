@@ -472,11 +472,12 @@ export function archivedToHistory(blocks: WorkingBlock[]): string {
 export async function compactWorkingFile(
   app: App,
   paths: MemoryPaths = DEFAULT_MEMORY_PATHS,
+  now = Date.now(),
 ): Promise<{ archived: number; dropped: number }> {
   const f = app.vault.getAbstractFileByPath(paths.working);
   if (!(f instanceof TFile)) return { archived: 0, dropped: 0 };
   const raw = await app.vault.cachedRead(f);
-  const { text, archived, dropped } = compactWorking(raw);
+  const { text, archived, dropped } = compactWorking(raw, now);
   if (archived.length === 0 && dropped === 0) return { archived: 0, dropped: 0 };
 
   if (archived.length > 0) {

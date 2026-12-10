@@ -73,7 +73,9 @@ test("compactWorkingFile：04 变短，05 变长，内容不丢", async () => {
     "AI/04-临时工作记忆区.md": `## 当前活跃任务\n\n${entry("新任务", "2026-10-21 10:00:00")}\n${old}\n`,
     "AI/05-对话历史记录区.md": "# 05\n\n## 对话历史记录区\n\n## 快速索引\n\n| 日期 |\n|---|\n",
   });
-  const r = await compactWorkingFile(app as never);
+  // 注入固定的 now：不注入就取真实时间，「新任务」会在写死日期满 30 天后一起被归档，
+  // 这条测试就会随日历失效（2026-12-10 CI 红过一次）。
+  const r = await compactWorkingFile(app as never, undefined, now);
   assert.equal(r.archived, 1);
   const w = await app.vault.cachedRead(app.vault.getAbstractFileByPath("AI/04-临时工作记忆区.md") as never);
   const h = await app.vault.cachedRead(app.vault.getAbstractFileByPath("AI/05-对话历史记录区.md") as never);
