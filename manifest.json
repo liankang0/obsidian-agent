@@ -1,10 +1,10 @@
 {
   "id": "local-harness",
   "name": "Local Harness",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "minAppVersion": "1.13.0",
   "description": "Run a local AI agent over your vault: it searches and edits notes with tools, shows a diff for every write, and can resume interrupted tasks on mobile.",
-  "author": "mi",
+  "author": "liankang0",
   "authorUrl": "https://github.com/liankang0",
   "isDesktopOnly": false
 }

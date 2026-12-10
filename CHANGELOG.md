@@ -4,6 +4,13 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.3.0] — 2026-12-10
+
+### 变更
+
+- manifest 的 `author` 由占位的 `mi` 改为 `liankang0`，与 `authorUrl` 和社区目录条目一致；社区插件要求目录里的 `id` / `name` / `author` / `description` 与 manifest 逐字符一致，故重发一版让 release 资产里的 manifest 同步。
+- README 中英的状态行版本号对齐到当前发布版本。功能与 0.2.0 完全一致，无代码改动。
+
 ## [0.2.0] — 2026-11-18
 
 ### 变更
