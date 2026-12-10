@@ -235,7 +235,8 @@ export default class ObsidianAgentPlugin extends Plugin {
   }
 
   onunload(): void {
-    this.app.workspace.detachLeavesOfType(VIEW_TYPE_AGENT_CHAT);
+    // 不在这里 detachLeavesOfType：那会把用户拖过位置的视图重置回默认位置。
+    // 视图的生命周期交给 ChatView.onClose 自己收尾。
     void this.logger?.flush();
   }
 
@@ -462,7 +463,7 @@ class AgentSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     containerEl.empty();
 
-    containerEl.createEl("h3", { text: "模型" });
+    new Setting(containerEl).setName("模型").setHeading();
 
     new Setting(containerEl)
       .setName("API Base URL")
@@ -521,7 +522,7 @@ class AgentSettingTab extends PluginSettingTab {
         })
       );
 
-    containerEl.createEl("h3", { text: "行为" });
+    new Setting(containerEl).setName("行为").setHeading();
 
     new Setting(containerEl)
       .setName("温度")
@@ -613,7 +614,7 @@ class AgentSettingTab extends PluginSettingTab {
     // AI 工作区（WP3）：记忆区 / 修改记录 / 检查清单 / skill 目录
     // ---------------------------------------------------------------------------
 
-    containerEl.createEl("h3", { text: "AI 工作区" });
+    new Setting(containerEl).setName("AI 工作区").setHeading();
     // 探测状态要随输入刷新，所以先拿到底层元素
     const statusEl = containerEl.createEl("p", { cls: "setting-item-description" });
     const refreshStatus = (): void => {
@@ -665,7 +666,7 @@ class AgentSettingTab extends PluginSettingTab {
           })
       );
 
-    containerEl.createEl("h3", { text: "关于" });
+    new Setting(containerEl).setName("关于").setHeading();
     containerEl.createEl("p", {
       cls: "setting-item-description",
       text:

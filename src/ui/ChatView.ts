@@ -30,14 +30,13 @@ export async function copyText(text: string): Promise<boolean> {
     /* 落到回退方案 */
   }
   try {
-    const ta = document.createElement("textarea");
+    const ta = document.body.createEl("textarea");
     ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
-    document.body.appendChild(ta);
+    // 不用 ta.style.xxx 直接赋值：Obsidian 的审核规则要求走 CSS 类 / setCssStyles
+    ta.setCssStyles({ position: "fixed", opacity: "0" });
     ta.select();
     const ok = document.execCommand("copy");
-    document.body.removeChild(ta);
+    ta.remove();
     return ok;
   } catch {
     return false;

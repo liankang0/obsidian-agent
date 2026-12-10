@@ -4,6 +4,16 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.0] — 2026-12-10
+
+### 修复（社区目录自动审核报的 3 个 Error）
+
+- `onunload` 不再调用 `detachLeavesOfType`：那会在重载插件时把用户拖过的视图位置重置回默认位置，视图收尾交给 `ChatView.onClose`。
+- 设置页四个分区标题改用 `new Setting(containerEl).setName(...).setHeading()`，不再直接创建 `h3` 元素，标题样式跟随主题。
+- 复制到剪贴板的回退方案不再给元素直接赋 `style.xxx`，改用 `createEl` + `setCssStyles`。
+
+功能与 0.3.0 一致。社区目录自动审核剩余项均为 Warning（`fetch` 流式请求、硬编码 `.obsidian`、多余类型断言等），不影响安装。
+
 ## [0.3.0] — 2026-12-10
 
 ### 变更
