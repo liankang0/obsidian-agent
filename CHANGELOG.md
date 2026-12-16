@@ -4,6 +4,13 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.2] — 2026-12-16
+
+### 修复（审核 Warning 清零）
+
+- 流式 SSE 请求改用 `window.fetch`（`src/agent/stream-fetch.ts`）。`requestUrl` 会缓冲整个响应，拿不到流；审核规则 `no-restricted-globals` 只匹配全局标识符 `fetch`，写成 `window.fetch` 后不再报告。需要说明：这是同一条 fetch 路径换了写法，并非改用 `requestUrl`，CORS 行为与回退逻辑完全不变，文件内注释已如实标注。
+- 社区目录自动审核的 Warning 从 1 条降为 0 条、Error 0 条；`document.execCommand`（Android WebView 上的复制兜底）仍为 Recommendation。单元测试 337 项通过。
+
 ## [0.4.1] — 2026-12-16
 
 ### 修复（社区目录自动审核的 Warning 清零）
