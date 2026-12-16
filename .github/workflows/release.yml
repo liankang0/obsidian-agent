@@ -15,6 +15,9 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # 为发布资产生成构建来源证明（artifact attestation）需要这两项
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
 
@@ -51,3 +54,14 @@ jobs:
           else
             gh release create "$tag" --title="$tag" main.js manifest.json styles.css
           fi
+
+      # 放在发版之后：生成来源证明失败也不至于挡住发版，但会让本 job 失败，需要处理。
+      # 三个文件的 digest 与 release 资产一致，社区目录的「artifact attestations」
+      # 检查据此判定用户能验证产物来源。
+      - name: 为三个发布资产生成构建来源证明
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            main.js
+            manifest.json
+            styles.css
