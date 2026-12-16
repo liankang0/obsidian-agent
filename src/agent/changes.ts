@@ -6,6 +6,7 @@
  */
 
 import type { AppliedOp } from "./types";
+import { asString } from "../util/value";
 
 /** 工具 → 动作标签。write_file 和 create_note 都写内容，但一个覆盖一个新建，别混着说。 */
 const OP_LABEL: Record<string, string> = {
@@ -32,7 +33,7 @@ export function describeChange(tool: string, args: Record<string, unknown>): { o
     return { op, detail: `+${added} −${removed} 行` };
   }
   if (tool === "move_note") {
-    return { op, detail: `${String(args.from ?? "")} → ${String(args.to ?? "")}` };
+    return { op, detail: `${asString(args.from)} → ${asString(args.to)}` };
   }
   if (tool === "trash_note" || tool === "trash_folder") {
     return { op, detail: "移入回收站" };

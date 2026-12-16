@@ -1,5 +1,7 @@
 import type { DataAdapter } from "obsidian";
 
+import { later } from "./timers";
+
 /**
  * 落盘日志。
  *
@@ -108,7 +110,7 @@ export class Logger {
       if (v.length >= 6 && out.includes(v)) out = out.split(v).join("***");
     }
     out = out.replace(/[A-Za-z0-9+/_=-]{20,}/g, (m) => (isHighEntropy(m) ? `${m.slice(0, 3)}***` : m));
-    return out.replace(/\b(sk|ak)-[A-Za-z0-9_\-]{6,}/g, (_m, p1) => `${p1}-***`);
+    return out.replace(/\b(sk|ak)-[A-Za-z0-9_-]{6,}/g, (_m, p1) => `${p1}-***`);
   }
 
   /** 合并多次写入，避免频繁 IO */
@@ -116,7 +118,7 @@ export class Logger {
     if (this.flushing) return;
     this.flushing = true;
     // 微批：让同一次工具调用里的多行日志合并成一次写入
-    await new Promise((r) => setTimeout(r, 300));
+    await new Promise<void>((r) => later(() => r(), 300));
     const chunk = this.pending.join("\n") + "\n";
     this.pending = [];
     this.flushing = false;

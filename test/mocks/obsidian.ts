@@ -3,10 +3,16 @@
  *
  * 目的：在没有 Obsidian 的环境里驱动真实插件代码，做集成测试。
  * 只实现插件实际用到的 API，行为尽量贴近：
- *   · `.obsidian/` 下的文件**不会**出现在 vault 索引里（这正是昨天
+ *   · 配置目录下的文件**不会**出现在 vault 索引里（这正是昨天
  *     「外溢文件读不回来」那个 bug 的根因，必须在 mock 里如实还原）
  *   · vault.process 是读-改-写，返回内容没变就不落盘
+ *   · node 没有 window，而插件的定时器/文档访问都直接读 window，
+ *     这里挂一个指向 globalThis 的垫片
  */
+
+const globalScope = globalThis as unknown as { window?: unknown; activeDocument?: unknown };
+if (!globalScope.window) globalScope.window = globalThis;
+if (!globalScope.activeDocument) globalScope.activeDocument = globalThis;
 
 export function normalizePath(path: string): string {
   const p = path.replace(/\\/g, "/").replace(/\/+/g, "/").replace(/^\/+|\/+$/g, "");

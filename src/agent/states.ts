@@ -15,6 +15,8 @@
 
 import type { DataAdapter } from "obsidian";
 
+import { asString, isRecord } from "../util/value";
+
 export interface StatePruneResult {
   removed: number;
   kept: number;
@@ -41,7 +43,8 @@ const RESUMABLE = new Set(["running", "awaiting_confirm"]);
 
 function statusOf(raw: string): string {
   try {
-    return String((JSON.parse(raw) as { status?: unknown }).status ?? "");
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? asString(parsed.status) : "";
   } catch {
     return "";
   }

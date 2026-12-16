@@ -1,6 +1,7 @@
 import { App, TFile, normalizePath } from "obsidian";
 
 import { sensitiveReason } from "./sensitive";
+import { vaultConfigDir } from "./vaultdirs";
 
 import { isSpillPath } from "../agent/spill";
 
@@ -20,7 +21,13 @@ export { isSpillPath };
  */
 
 /** 这些目录一律禁止写入（读也禁止，避免把 API Key 之类的配置喂给模型） */
-const BLOCKED_DIRS = [".obsidian", ".git", ".trash"];
+const BLOCKED_DIRS = [".git", ".trash"];
+
+/** 配置目录名用户可自定义，运行时才从 Vault#configDir 取，不能写死 */
+function blockedDirs(): string[] {
+  const cfg = vaultConfigDir();
+  return cfg ? [cfg, ...BLOCKED_DIRS] : BLOCKED_DIRS;
+}
 
 /** 允许写入的扩展名 */
 const WRITABLE_EXT = new Set(["md", "canvas", "base"]);
@@ -66,7 +73,7 @@ export function toVaultPath(input: unknown): string {
   // 外溢文件是插件自己写的大结果，必须允许读回，否则外溢没有意义
   const isSpill = isSpillPath(normalized);
 
-  for (const dir of BLOCKED_DIRS) {
+  for (const dir of blockedDirs()) {
     if (isSpill) break;
     if (normalized === dir || normalized.startsWith(dir + "/")) {
       throw new PathError(

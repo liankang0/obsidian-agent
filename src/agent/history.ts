@@ -116,7 +116,7 @@ export class ChatHistory {
     const store = parsed as Partial<Store> | null;
     if (store && typeof store === "object" && Array.isArray(store.sessions)) {
       const sessions: Session[] = store.sessions
-        .filter((s): s is Session => !!s && typeof s === "object" && typeof (s as Session).id === "string")
+        .filter((s): s is Session => !!s && typeof s === "object" && typeof s.id === "string")
         .map((s) => ({
           id: s.id,
           runId: typeof s.runId === "string" ? s.runId : undefined,

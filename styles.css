@@ -403,3 +403,13 @@
   border-color: var(--text-error, #c0392b);
 }
 
+/* 复制回退用的隐藏 textarea（execCommand 需要真实可选中元素） */
+.oa-clip-trap {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}

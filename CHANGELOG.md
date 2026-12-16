@@ -4,6 +4,19 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.1] — 2026-12-16
+
+### 修复（社区目录自动审核的 Warning 清零）
+
+- 配置目录不再写死 `.obsidian`：插件 onload 时从 `Vault#configDir` 取一次（新增 `src/util/vaultdirs.ts`），路径护栏、查找噪音过滤、外溢目录、修改记录判定、system prompt 与自检剧本全部改用它。用户在设置里改过配置目录名时，护栏与过滤依然正确。
+- 定时器统一走 `src/util/timers.ts`（内部用 `window.setTimeout` / `window.clearTimeout`），popout 窗口下回调不会再绑错窗口。
+- 设置页改用 1.13 的声明式 API（`getSettingDefinitions` + `getControlValue` / `setControlValue`），设置项能被 Obsidian 的设置搜索检索到；同时去掉已废弃的 `setDynamicTooltip`。
+- 复制回退用的隐藏 textarea 改成 CSS 类 `.oa-clip-trap`，不再直接写内联样式；`document` 改用 `activeDocument`。
+- 清理多余的类型断言与 `as never`，`unknown` 值统一走新增的 `asString` / `isRecord`（对象不会再被拼成 `[object Object]`）；修掉未使用的导入与函数、`finally` 里 `return`、`addEventListener` 传 async 回调、`revealLeaf` 未 await 等。
+- 移除未使用的 `builtin-modules` 依赖。
+
+剩余 2 项未处理：`fetch`（流式 SSE 只能用 fetch，`requestUrl` 不支持流式读取，而规则不允许用 eslint-disable 豁免）与 `document.execCommand`（Android WebView 上比 Clipboard API 可靠的复制兜底，属 Recommendation）。单元测试 332 项通过。
+
 ## [0.4.0] — 2026-12-10
 
 ### 修复（社区目录自动审核报的 3 个 Error）

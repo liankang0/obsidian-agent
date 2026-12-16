@@ -3,6 +3,8 @@ import type { PendingQuestion, ToolCall, ToolResult, ToolSpec, UndoInfo } from "
 import { UNDO_TEXT_CAP } from "./undo";
 import { PathError, assertWritable, assertReadableSize, getTFile, globToRegExp, isSpillPath, toVaultPath } from "../util/path";
 import { isSensitivePath } from "../util/sensitive";
+import { asString, isRecord } from "../util/value";
+import { isInConfigDir, vaultConfigDir } from "../util/vaultdirs";
 import { explainAmbiguous, explainMismatch, findMatches, tierHint } from "../util/fuzzy";
 import { checkProtected } from "./guard";
 import { findSkill, readSkillBody, scanSkills, type SkillMeta } from "./skills";
@@ -115,11 +117,6 @@ function truncate(text: string, limit = MAX_OUTPUT_CHARS): { text: string; trunc
     text: text.slice(0, limit),
     truncated: true,
   };
-}
-
-function countOccurrences(haystack: string, needle: string): number {
-  if (!needle) return 0;
-  return haystack.split(needle).length - 1;
 }
 
 /** .canvas / .base 是 JSON 格式：写入坏 JSON 会损坏整个文件且 Obsidian 打不开 */
@@ -1162,12 +1159,14 @@ async function trashFolder(ctx: ToolContext, args: Record<string, unknown>): Pro
  * 这些目录里的文件不该出现在"查找"结果里：
  * - backup/ 是用户自己的历史副本，搜到会诱导模型改错文件（真机踩过：
  *   `backup/Cook/火锅食材清单-20260818.md` 抢在正本前面命中）
- * - .trash/ 是回收站，.obsidian/ 是插件自身，_agent-selftest/ 是自检产物
+ * - 回收站 .trash/、插件配置目录、自检产物 _agent-selftest/ 都不是笔记。
+ *   配置目录名由用户配置（不一定是 .obsidian），运行时从 Vault#configDir 取。
  */
-const NOISE_PREFIXES = ["backup/", ".trash/", ".obsidian/", "_agent-selftest/"];
+const NOISE_PREFIXES = ["backup/", ".trash/", "_agent-selftest/"];
 
 function isNoisePath(path: string): boolean {
-  return NOISE_PREFIXES.some((p) => path.startsWith(p));
+  if (NOISE_PREFIXES.some((p) => path.startsWith(p))) return true;
+  return isInConfigDir(path, vaultConfigDir());
 }
 
 /** 标签统一成不带 # 的小写比较形式 */
@@ -1181,8 +1180,9 @@ interface FrontmatterLike {
 }
 
 function frontmatterOf(ctx: ToolContext, file: TFile): FrontmatterLike {
-  const cache = ctx.app.metadataCache.getFileCache(file) as { frontmatter?: FrontmatterLike } | null;
-  return (cache?.frontmatter ?? {}) as FrontmatterLike;
+  const cache = ctx.app.metadataCache.getFileCache(file);
+  const fm: unknown = cache?.frontmatter;
+  return isRecord(fm) ? fm : {};
 }
 
 /** frontmatter 里的 tags 可能是 []、字符串或逗号分隔串，统一成数组 */
@@ -1201,13 +1201,12 @@ async function searchByTag(ctx: ToolContext, args: Record<string, unknown>): Pro
   const hits: Array<{ path: string; matched: string[] }> = [];
   for (const file of ctx.app.vault.getMarkdownFiles()) {
     if (isNoisePath(file.path)) continue;
-    const cache = ctx.app.metadataCache.getFileCache(file) as
-      | { tags?: Array<{ tag: string }>; frontmatter?: FrontmatterLike }
-      | null;
+    const cache = ctx.app.metadataCache.getFileCache(file);
     // metadataCache 的 tags 已经合并了正文行内标签和 frontmatter 标签
     const all = new Set<string>();
     for (const t of cache?.tags ?? []) all.add(normTag(t.tag));
-    for (const t of tagsFrom((cache?.frontmatter ?? {}) as FrontmatterLike)) all.add(normTag(t));
+    const fm: unknown = cache?.frontmatter;
+    for (const t of tagsFrom(isRecord(fm) ? fm : {})) all.add(normTag(t));
 
     // 支持父标签：查 android 也能命中 android/compose
     const matched = [...all].filter((t) => t === want || t.startsWith(`${want}/`));
@@ -1236,7 +1235,7 @@ async function listByFrontmatter(ctx: ToolContext, args: Record<string, unknown>
     if (!(key in fm)) continue;
     const value = fm[key];
     if (wantValue) {
-      const flat = Array.isArray(value) ? value.map(String).join(",") : String(value ?? "");
+      const flat = Array.isArray(value) ? value.map(asString).join(",") : asString(value);
       if (!flat.toLowerCase().includes(wantValue)) continue;
     }
     hits.push({ path: file.path, value });
@@ -1372,7 +1371,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext): Promise<Too
 
   // 模型偶尔会把参数包一层，或产生解析失败的占位参数
   if ("__parse_error__" in (call.args ?? {})) {
-    return err(`工具参数不是合法 JSON：${String((call.args as Record<string, unknown>).__parse_error__).slice(0, 200)}`);
+    return err(`工具参数不是合法 JSON：${asString(call.args.__parse_error__).slice(0, 200)}`);
   }
 
   try {

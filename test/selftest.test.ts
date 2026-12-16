@@ -25,6 +25,12 @@ import { MockApp } from "./mocks/obsidian";
 import { Logger } from "../src/util/log";
 
 /** 真机上的对应物：AI/00-06 与 skills/ 都是用户真实文件；这里造等价夹具 */
+/** 夹具时间必须相对「今天」生成：写死日期过了 30 天窗口就会被当成过期条目丢掉 */
+const fixtureStamp = (() => {
+  const d = new Date(Date.now() - 24 * 3600 * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+})();
 const FIXTURES: Record<string, string> = {
   "AI/04-临时工作记忆区.md": [
     "# 04 临时工作记忆区",
@@ -36,7 +42,7 @@ const FIXTURES: Record<string, string> = {
     "## 当前活跃任务",
     "",
     "### 单元测试夹具任务 ✅",
-    "**完成时间**: 2026-11-12 10:00:00",
+    `**完成时间**: ${fixtureStamp}`,
     "**操作内容**: 改了 a.md",
     "",
   ].join("\n"),

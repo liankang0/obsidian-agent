@@ -109,18 +109,20 @@ export async function runSelfTest(app: App, log: ToolContext["log"]): Promise<Se
     } catch {
       /* 清理失败不影响报告 */
     }
-    const report: SelfTestReport = {
-      startedAt,
-      finishedAt: new Date().toISOString(),
-      pass: steps.filter((s) => s.ok).length,
-      fail: steps.filter((s) => !s.ok).length,
-      steps,
-    };
-    try {
-      await adapter.write(SELFTEST_REPORT, JSON.stringify(report, null, 2));
-    } catch (e) {
-      log.error(`[自检] 写报告失败：${e instanceof Error ? e.message : String(e)}`);
-    }
-    return report;
   }
+
+  // 报告放在 finally 之后写：在 finally 里 return 会吞掉 try 中抛出的异常
+  const report: SelfTestReport = {
+    startedAt,
+    finishedAt: new Date().toISOString(),
+    pass: steps.filter((s) => s.ok).length,
+    fail: steps.filter((s) => !s.ok).length,
+    steps,
+  };
+  try {
+    await adapter.write(SELFTEST_REPORT, JSON.stringify(report, null, 2));
+  } catch (e) {
+    log.error(`[自检] 写报告失败：${e instanceof Error ? e.message : String(e)}`);
+  }
+  return report;
 }

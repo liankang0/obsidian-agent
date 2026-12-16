@@ -88,12 +88,6 @@ export function parseFrontmatter(raw: string): Record<string, string> {
   return out;
 }
 
-/** 取一个 frontmatter 字段（兼容旧调用） */
-function pickFrontmatter(raw: string, key: string): string | undefined {
-  const v = parseFrontmatter(raw)[key];
-  return v && v.length > 0 ? v : undefined;
-}
-
 /** 是否是规范里的布局：<目录>/SKILL.md */
 export function isSkillManifest(path: string): boolean {
   return /(^|\/)SKILL\.md$/i.test(path);

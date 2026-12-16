@@ -21,13 +21,15 @@ export function diffLines(before: string, after: string): DiffLine[] {
 
   if (a.length > LCS_LIMIT || b.length > LCS_LIMIT) {
     return [
-      ...a.map((text) => ({ kind: "del" as LineKind, text })),
-      ...b.map((text) => ({ kind: "add" as LineKind, text })),
+      ...a.map((text): DiffLine => ({ kind: "del", text })),
+      ...b.map((text): DiffLine => ({ kind: "add", text })),
     ];
   }
 
   // dp[i][j] = a[i..] 与 b[j..] 的最长公共子序列长度
-  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () =>
+    new Array<number>(b.length + 1).fill(0),
+  );
   for (let i = a.length - 1; i >= 0; i--) {
     for (let j = b.length - 1; j >= 0; j--) {
       dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
@@ -76,9 +78,9 @@ export class DiffModal extends Modal {
     contentEl.empty();
     contentEl.addClass("oa-diff-modal");
 
-    contentEl.createEl("div", { text: this.req.summary, cls: "oa-diff__head" });
+    contentEl.createDiv({ text: this.req.summary, cls: "oa-diff__head" });
     if (this.req.path) {
-      contentEl.createEl("div", { text: this.req.path, cls: "oa-status" });
+      contentEl.createDiv({ text: this.req.path, cls: "oa-status" });
     }
 
     const box = contentEl.createDiv({ cls: "oa-diff" });

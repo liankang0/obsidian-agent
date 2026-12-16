@@ -14,6 +14,7 @@
  */
 
 import type { App, DataAdapter } from "obsidian";
+import { TFile } from "obsidian";
 
 import { AgentLoop } from "./loop";
 import { ApprovalStore } from "./approvals";
@@ -37,9 +38,13 @@ import { ChatHistory } from "./history";
 import { formatUsage } from "../util/format";
 import { capTurn, slimHistory } from "./trim";
 import { executeTool, type ToolContext } from "./tools";
-import type { AgentConfig, Completion, ToolCall, ToolResult } from "./types";
+import type { AgentConfig, Completion, RunState, ToolCall, ToolResult } from "./types";
+import type { Provider } from "./provider";
+import { sleep } from "../util/timers";
+import { asString } from "../util/value";
+import { vaultConfigDir } from "../util/vaultdirs";
 
-/** 自检临时目录：必须在 vault 索引范围内（.obsidian/ 下 getTFile 找不到） */
+/** 自检临时目录：必须在 vault 索引范围内（配置目录下 getTFile 找不到） */
 export const SCRATCH_DIR = "_agent-selftest";
 /** 剧本共用的样例笔记：真机排版，YAML frontmatter + 标题 + 引用行 */
 export const NOTE_PATH = `${SCRATCH_DIR}/note.md`;
@@ -108,7 +113,8 @@ export function selftestLoopFromChat(
 ): AgentLoop {
   return new AgentLoop({
     app,
-    provider: { chat } as never,
+    // 自检只用到 chat 这一个方法，剩下的字段造不出来也不需要
+    provider: { chat } as unknown as Provider,
     getConfig: () => SELFTEST_CFG,
     pluginDir: PLUGIN_DIR,
     log,
@@ -136,7 +142,7 @@ async function readTodayLog(env: { adapter: DataAdapter }): Promise<string> {
   const d = new Date();
   const p2 = (n: number) => String(n).padStart(2, "0");
   const path = `${PLUGIN_DIR}/logs/agent-${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}.log`;
-  return (await env.adapter.read(path).catch(() => "")) as string;
+  return await env.adapter.read(path).catch(() => "");
 }
 
 /** 剧本运行环境：runner 负责组装，剧本只申请 */
@@ -178,8 +184,8 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       env.assert(r.ok === true, `工具返回失败：${JSON.stringify(r.error ?? r)}`);
       const d = dataOf(r);
       env.assert(typeof d.content === "string" && d.content.includes("所有笔记的总索引"), "内容里没有预期文本");
-      env.assert(d.totalLines === 11, `总行数应为 11，实际 ${d.totalLines}`);
-      return `${d.totalLines} 行全部读出`;
+      env.assert(d.totalLines === 11, `总行数应为 11，实际 ${asString(d.totalLines)}`);
+      return `${asString(d.totalLines)} 行全部读出`;
     },
   },
   {
@@ -198,7 +204,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
     run: async (env) => {
       const r = await env.call(env.ctx(), "patch_file", { path: NOTE_PATH, old: "# 🗺️ 知识地图", new: "# 🗺️ 知识地图（改）" });
       env.assert(r.ok === true, `工具返回失败：${JSON.stringify(r.error ?? r)}`);
-      env.assert(dataOf(r).matchedWith === "exact", `应是 exact，实际 ${dataOf(r).matchedWith}`);
+      env.assert(dataOf(r).matchedWith === "exact", `应是 exact，实际 ${asString(dataOf(r).matchedWith)}`);
       const raw = await env.adapter.read(NOTE_PATH);
       env.assert(raw.includes("# 🗺️ 知识地图（改）"), "文件里没有改动");
       return `matchedWith=exact`;
@@ -213,7 +219,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
         new: "## 小节（改）",
       });
       env.assert(r.ok === true, `工具返回失败：${JSON.stringify(r.error ?? r)}`);
-      env.assert(dataOf(r).matchedWith === "trailing", `应是 trailing，实际 ${dataOf(r).matchedWith}`);
+      env.assert(dataOf(r).matchedWith === "trailing", `应是 trailing，实际 ${asString(dataOf(r).matchedWith)}`);
       return `matchedWith=trailing`;
     },
   },
@@ -241,7 +247,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
     },
   },
   {
-    name: "外溢目录可读回（回归 .obsidian 不被索引）",
+    name: "外溢目录可读回（回归配置目录不被索引）",
     run: async (env) => {
       const spillFile = `${SPILL_DIR}/selftest/01-list_files.txt`;
       await env.adapter.mkdir(`${SPILL_DIR}/selftest`).catch(() => undefined);
@@ -250,7 +256,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       const r = await env.call(env.ctx(), "read_file", { path: spillFile, from: 1, to: 2 });
       env.assert(r.ok === true, `读外溢文件失败：${JSON.stringify(r.error ?? r)}`);
       env.assert(String(dataOf(r).content).includes("很长的文件名-0.md"), "外溢内容没读到");
-      return `从 .obsidian 下读回 ${big.length} 字符中的前 2 行`;
+      return `从 ${vaultConfigDir() || "配置目录"} 下读回 ${big.length} 字符中的前 2 行`;
     },
   },
   {
@@ -341,7 +347,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
         many.push({ role: "assistant", content: "" });
         many.push(mk(i, 3000));
       }
-      const r = pruneOldToolResults(many as never);
+      const r = pruneOldToolResults(many);
       env.assert(r.pruned === 6, `应剪 6 条（保护最近两批），实际 ${r.pruned}`);
       env.assert(worthPruning(r), "省得多却不做");
       // 只剪得掉最早一批、省 760 字符：不值得做
@@ -350,7 +356,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
         { role: "assistant" as const, content: "" }, mk(1, 1000),
         { role: "assistant" as const, content: "" }, mk(2, 1000),
       ];
-      env.assert(!worthPruning(pruneOldToolResults(few as never)), "省得太少却做了");
+      env.assert(!worthPruning(pruneOldToolResults(few)), "省得太少却做了");
       return `省 ${r.savedChars} 字符`;
     },
   },
@@ -417,8 +423,8 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       // （曾经就是这么把 3 条「自检记账」写进用户记忆区的）
       const backupMem = async (path: string): Promise<string | null> => {
         const f = app.vault.getAbstractFileByPath(path);
-        if (!f) return null;
-        return await app.vault.cachedRead(f as never).catch(() => null);
+        if (!(f instanceof TFile)) return null;
+        return await app.vault.cachedRead(f).catch(() => null);
       };
       const restoreMem = async (path: string, raw: string | null) => {
         if (raw === null) {
@@ -488,7 +494,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       };
 
       const loop = env.makeLoop([{ content: "恢复后跑完了。", toolCalls: [] }]);
-      const state = await loop.resume(broken as never, () => undefined);
+      const state = await loop.resume(broken, () => undefined);
       env.assert(state.status === "done", `恢复后状态是 ${state.status}`);
 
       const toolIds = state.messages.filter((m) => m.role === "tool").map((m) => m.tool_call_id);
@@ -585,10 +591,10 @@ export const SELFTEST_STEPS: SelftestStep[] = [
         msgs.push({ role: "assistant", content: "" });
         msgs.push({ role: "tool", tool_call_id: `t${i}`, content: big });
       }
-      const ctx = contextSize(msgs as never);
+      const ctx = contextSize(msgs);
       env.assert(ctx === 8 * big.length, `contextSize 算错了：${ctx}`);
       env.assert(shouldPrune(ctx, msgs.length), `8 条大结果应触发瘦身，ctx=${ctx}`);
-      const r = pruneOldToolResults(msgs as never);
+      const r = pruneOldToolResults(msgs);
       env.assert(r.messages.length === msgs.length, "一条消息都不能删（删了工具配对就断）");
       env.assert(r.pruned === 6, `应瘦身 6 条（保护最近两批），实际 ${r.pruned}`);
       env.assert(String(r.messages[1].content).includes("已省略"), "占位标记没写进去");
@@ -621,8 +627,8 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       const r = await env.call(env.ctx(), "read_checklist", { kind: "post" });
       env.assert(r.ok, `read_checklist 失败：${r.error}`);
       const data = dataOf(r);
-      env.assert(Number(data.total) >= 10, `02 条目数不对：${data.total}`);
-      return `02 共 ${data.total} 条、${(data.sections as unknown[]).length} 组`;
+      env.assert(Number(data.total) >= 10, `02 条目数不对：${asString(data.total)}`);
+      return `02 共 ${asString(data.total)} 条、${(data.sections as unknown[]).length} 组`;
     },
   },
   {
@@ -669,7 +675,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       const { skills } = await scanSkills(env.app);
       const r = await env.call(env.ctx(), "use_skill", { name: skills[0].name });
       env.assert(r.ok, `use_skill 失败：${r.error}`);
-      const body = String(dataOf(r).body ?? "");
+      const body = asString(dataOf(r).body);
       env.assert(body.length > 20, `正文太短：${body.length}`);
       env.assert(!body.startsWith("---"), "frontmatter 应被去掉");
       return `${skills[0].name}：${body.length} 字符`;
@@ -682,7 +688,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       env.assert(r.ok, `search_by_tag 失败：${r.error}`);
       const data = dataOf(r);
       env.assert(typeof data.count === "number", "缺 count");
-      return `android 标签命中 ${data.count} 篇`;
+      return `android 标签命中 ${asString(data.count)} 篇`;
     },
   },
   {
@@ -692,20 +698,20 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       env.assert(r.ok, `list_by_frontmatter 失败：${r.error}`);
       const data = dataOf(r);
       env.assert(Number(data.count) > 0, "真实库里带 title 的笔记不该是 0");
-      return `带 title 的笔记 ${data.count} 篇`;
+      return `带 title 的笔记 ${asString(data.count)} 篇`;
     },
   },
   {
     name: "语义层：移动笔记（真机 fileManager 路径）",
     run: async (env) => {
-      // 必须放在 vault 索引范围内：.obsidian/ 不被索引，fileManager 拿不到 TFile
+      // 必须放在 vault 索引范围内：配置目录不被索引，fileManager 拿不到 TFile
       const dir = "_selftest-tmp";
       const from = `${dir}/move-a.md`;
       const to = `${dir}/move-b.md`;
       if (!(await env.adapter.exists(dir))) await env.adapter.mkdir(dir);
       await env.adapter.write(from, "# 自检\n\n移动测试。");
       // fileManager 走的是 vault 索引，刚写的文件需要等索引刷新
-      await new Promise((r) => setTimeout(r, 300));
+      await sleep(300);
       const r = await env.call(env.ctx(), "move_note", { from, to });
       env.assert(r.ok, `move_note 失败：${r.error}`);
       env.assert(await env.adapter.exists(to), "目标文件不存在");
@@ -725,7 +731,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       const two = `${dir}/trash-me-2.md`;
       await env.adapter.write(one, "# 待删\n");
       await env.adapter.write(two, "# 待删\n");
-      await new Promise((r) => setTimeout(r, 300));
+      await sleep(300);
 
       const r1 = await env.call(env.ctx(), "trash_note", { path: one });
       env.assert(r1.ok, `trash_note 失败：${r1.error}`);
@@ -779,7 +785,8 @@ export const SELFTEST_STEPS: SelftestStep[] = [
           { tool: "patch_file", path: "a.md", at: 1 },
           { tool: "patch_file", path: "a.md", at: 2 },
         ],
-      } as never;
+        // buildRecord 只读 runId / step / messages / appliedOps，其余字段与记录无关
+      } as unknown as RunState;
       const text = buildRecord(fake, Date.now());
       env.assert(text.includes("自检任务"), "缺任务名");
       env.assert(text.includes("改动 1 个文件"), "影响文件没去重");
@@ -935,7 +942,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       // 设备上用密钥样式的假串验证写盘路径上兜底层真的生效。
       const secret = "sk-selftest-9f2c8d7e1a4b6e3d";
       env.log.warn(`自检注入：Authorization: Bearer ${secret}`);
-      await new Promise((r) => setTimeout(r, 700)); // Logger 微批 300ms + 余量
+      await sleep(700); // Logger 微批 300ms + 余量
       const raw = await readTodayLog(env);
       env.assert(raw.length > 0, "日志文件没写出来");
       env.assert(!raw.includes(secret), "日志里出现了密钥样串——打码失效");
@@ -955,7 +962,7 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       env.assert(r.ok === false, "故意失败的 patch 应该失败");
       const diag = String(r.error ?? "");
       env.assert(diag.includes(marker), "诊断里必须有笔记原文（模型要靠它修正）");
-      await new Promise((r2) => setTimeout(r2, 700));
+      await sleep(700);
       const raw = await readTodayLog(env);
       env.assert(!raw.includes(marker), "笔记原文被写进了日志——诊断必须只回给模型");
       env.assert(raw.includes("工具 patch_file 失败"), "日志里要有失败摘要行（可排查）");

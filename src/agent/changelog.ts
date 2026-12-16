@@ -13,6 +13,7 @@ import { TFile } from "obsidian";
 
 import type { RunState } from "./types";
 import { defaultLayout } from "./workspace";
+import { vaultConfigDir } from "../util/vaultdirs";
 
 /** 旧默认布局下的路径（直接调用兜底）；loop 驱动时由 layout 传参 */
 export const CHANGELOG_PATH = defaultLayout().changelogPath;
@@ -89,8 +90,13 @@ export function buildRecord(state: RunState, at: number): string {
  * 失败只记日志，绝不影响任务本身。
  */
 /** 自检产生的改动不该进用户的修改记录（撤销记账用同一把尺子） */
-export function isSelftestOnly(paths: string[]): boolean {
-  return paths.length > 0 && paths.every((p) => p.startsWith("_agent-selftest/") || p.startsWith(".obsidian/"));
+export function isSelftestOnly(paths: string[], configDir: string = vaultConfigDir()): boolean {
+  return (
+    paths.length > 0 &&
+    paths.every(
+      (p) => p.startsWith("_agent-selftest/") || (!!configDir && p.startsWith(`${configDir}/`)),
+    )
+  );
 }
 
 export interface AppendRecordOpts {

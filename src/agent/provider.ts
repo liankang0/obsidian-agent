@@ -1,5 +1,8 @@
 import { requestUrl } from "obsidian";
 import type { AgentConfig, ChatMessage, Completion, ToolCall, ToolSpec, Usage } from "./types";
+import { cancel, later } from "../util/timers";
+import { isRecord } from "../util/value";
+import { openSseStream, type SseResponse } from "./stream-fetch";
 
 /**
  * OpenAI 兼容的 Chat Completions 客户端。
@@ -50,9 +53,9 @@ const DEFAULT_REQUEST_TIMEOUT_MS = 90_000;
  * 挂到定时器自然到期才退出，浏览器里则白留一个回调。
  */
 function timeoutRace(ms: number): { promise: Promise<never>; clear: () => void } {
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: number | undefined;
   const promise = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
+    timer = later(() => {
       reject(
         new ApiError(
           `请求超时（${Math.round(ms / 1000)}s 没有等到响应）。可在设置里调大「请求超时」。`,
@@ -65,7 +68,7 @@ function timeoutRace(ms: number): { promise: Promise<never>; clear: () => void }
   return {
     promise,
     clear: () => {
-      if (timer !== undefined) clearTimeout(timer);
+      cancel(timer);
     },
   };
 }
@@ -168,9 +171,9 @@ export class Provider {
       body.tool_choice = "auto";
     }
 
-    let res: Response;
+    let res: SseResponse;
     try {
-      res = await fetch(this.endpoint(), {
+      res = await openSseStream(this.endpoint(), {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -191,7 +194,7 @@ export class Provider {
     }
     if (!res.body) throw new ApiError("服务端没有返回可读流", undefined, true);
 
-    const reader = (res.body as ReadableStream<Uint8Array>).getReader();
+    const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buf = "";
     let content = "";
@@ -222,7 +225,7 @@ export class Provider {
           error?: { message?: string } | string;
         };
         try {
-          j = JSON.parse(payload);
+          j = JSON.parse(payload) as typeof j;
         } catch {
           continue; // 心跳或非 JSON 行
         }
@@ -340,7 +343,7 @@ export class Provider {
     });
     try {
       const res = await Promise.race([reqP, timeout.promise]);
-      return this.parseResponse(res as RequestUrlResponseLike);
+      return this.parseResponse(res);
     } catch (e) {
       if (e instanceof ApiError) throw e;
       // 网络层错误（DNS / 连接被拒）
@@ -388,8 +391,10 @@ function classifyHttpError(status: number, text: string): ApiError {
 
 function extractErrorMessage(text: string): string {
   try {
-    const j = JSON.parse(text);
-    const m = j?.error?.message ?? j?.message ?? j?.error;
+    const j: unknown = JSON.parse(text);
+    const rec = isRecord(j) ? j : undefined;
+    const err = rec?.error;
+    const m = isRecord(err) ? (err.message ?? err) : (err ?? rec?.message);
     if (typeof m === "string") return m.slice(0, 300);
   } catch {
     /* 不是 JSON，直接截断 */
@@ -476,8 +481,8 @@ function readCached(u: UsageWire): number | undefined {
 function safeParseArgs(raw: string | undefined): Record<string, unknown> {
   if (!raw || !raw.trim()) return {};
   try {
-    const parsed = JSON.parse(raw);
-    return typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : {};
   } catch {
     // 模型偶尔会吐出带尾逗号/裸换行的 JSON，这里不尝试修复，交给工具层报错
     return { __parse_error__: raw };

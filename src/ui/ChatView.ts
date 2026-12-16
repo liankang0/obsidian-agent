@@ -1,5 +1,6 @@
 import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import { formatUsage } from "../util/format";
+import { later, cancel } from "../util/timers";
 import { SessionModal } from "./SessionModal";
 import { changeSummary, groupChanges } from "../agent/changes";
 import type { HistoryTurn, LoopEvent, PendingQuestion, RunState } from "../agent/types";
@@ -30,12 +31,10 @@ export async function copyText(text: string): Promise<boolean> {
     /* 落到回退方案 */
   }
   try {
-    const ta = document.body.createEl("textarea");
+    const ta = activeDocument.body.createEl("textarea", { cls: "oa-clip-trap" });
     ta.value = text;
-    // 不用 ta.style.xxx 直接赋值：Obsidian 的审核规则要求走 CSS 类 / setCssStyles
-    ta.setCssStyles({ position: "fixed", opacity: "0" });
     ta.select();
-    const ok = document.execCommand("copy");
+    const ok = activeDocument.execCommand("copy");
     ta.remove();
     return ok;
   } catch {
@@ -301,20 +300,20 @@ export class ChatView extends ItemView {
       this.undoBtn = btn;
       // 两段式确认：手机上误触一下就整批还原太危险，第二下才是真撤。
       let armed = false;
-      let timer: ReturnType<typeof setTimeout> | null = null;
+      let timer: number | null = null;
       btn.addEventListener("click", () => {
         if (!armed) {
           armed = true;
           btn.addClass("is-armed");
           btn.setText("再点一次确认撤销（外部改过的文件会跳过并说明）");
-          timer = setTimeout(() => {
+          timer = later(() => {
             armed = false;
             btn.removeClass("is-armed");
             btn.setText(`撤销本轮（还原 ${undoable.length} 个文件）`);
           }, 6000);
           return;
         }
-        if (timer !== null) clearTimeout(timer);
+        if (timer !== null) cancel(timer);
         void this.runUndo(state, btn, undoable.length);
       });
     }
@@ -407,13 +406,14 @@ export class ChatView extends ItemView {
   /** 手机上长按选中在 WebView 里很不稳，给一个确定的复制入口 */
   private attachCopy(el: HTMLElement, body: HTMLElement, fallback: string): void {
     const copy = el.createEl("button", { cls: "oa-msg__copy", text: "复制" });
-    copy.addEventListener("click", async (evt) => {
+    copy.addEventListener("click", (evt) => {
       evt.stopPropagation();
       const text = body.textContent ?? fallback;
-      const done = await copyText(text);
-      copy.textContent = done ? "已复制" : "复制失败";
-      new Notice(done ? `已复制 ${text.length} 字` : "复制失败，请长按选中后手动复制");
-      setTimeout(() => (copy.textContent = "复制"), 2500);
+      void copyText(text).then((done) => {
+        copy.textContent = done ? "已复制" : "复制失败";
+        new Notice(done ? `已复制 ${text.length} 字` : "复制失败，请长按选中后手动复制");
+        later(() => (copy.textContent = "复制"), 2500);
+      });
     });
   }
 
@@ -665,16 +665,14 @@ export class ChatView extends ItemView {
 
     this.resumableRunId = runId;
     const btn = this.resumeEl.createEl("button", { cls: "mod-cta", text: "继续执行上次未完成的任务" });
-    btn.addEventListener("click", async () => {
+    btn.addEventListener("click", () => {
       btn.disabled = true;
       btn.setText("继续中…");
-      try {
-        await this.plugin.resumeRunById(runId, (e) => this.handleEvent(e));
-      } finally {
+      void this.plugin.resumeRunById(runId, (e) => this.handleEvent(e)).finally(() => {
         btn.disabled = false;
         btn.setText("继续执行上次未完成的任务");
-        await this.refreshResume(runId);
-      }
+        void this.refreshResume(runId);
+      });
     });
   }
 

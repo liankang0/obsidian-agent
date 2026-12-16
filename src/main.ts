@@ -1,4 +1,5 @@
-import { Notice, Plugin, PluginSettingTab, Setting, TFolder, WorkspaceLeaf } from "obsidian";
+import { Notice, Plugin, PluginSettingTab, TFolder, WorkspaceLeaf } from "obsidian";
+import type { SettingDefinitionItem } from "obsidian";
 import { finalAnswer, wantsResume } from "./agent/answer";
 import { ChatHistory } from "./agent/history";
 import { AgentLoop } from "./agent/loop";
@@ -15,6 +16,8 @@ import { runSelfTest, SELFTEST_FLAG, SELFTEST_REPORT } from "./agent/selftest";
 import { configureSpillRoot, spillDir, SPILL_KEEP_DAYS } from "./agent/spill";
 import { undoRun, type UndoReport } from "./agent/undo";
 import { resolveLayout, type WorkspaceSettings } from "./agent/workspace";
+import { isRecord } from "./util/value";
+import { configureVaultDirs, pluginDataDir } from "./util/vaultdirs";
 
 const SECRET_ID = "local-harness-api-key";
 
@@ -150,8 +153,10 @@ export default class ObsidianAgentPlugin extends Plugin {
   async onload(): Promise<void> {
     await this.loadSettings();
 
-    // 插件目录：<vault>/.obsidian/plugins/local-harness
-    this.pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    // 配置目录名由用户配置，全插件只在这里取一次（下文所有路径都基于它）
+    configureVaultDirs(this.app, this.manifest.dir, this.manifest.id);
+    // 插件目录：<configDir>/plugins/local-harness
+    this.pluginDir = pluginDataDir() || `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     // 外溢目录跟着真实插件目录走，不再写死 id（改名/换目录时不用改代码）
     configureSpillRoot(`${this.pluginDir}/spill`);
 
@@ -357,7 +362,7 @@ export default class ObsidianAgentPlugin extends Plugin {
       leaf = workspace.getRightLeaf(false) ?? workspace.getLeaf(true);
       await leaf.setViewState({ type: VIEW_TYPE_AGENT_CHAT, active: true });
     }
-    workspace.revealLeaf(leaf);
+    await workspace.revealLeaf(leaf);
   }
 
   // ---------------------------------------------------------------------------
@@ -439,7 +444,9 @@ export default class ObsidianAgentPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = Object.assign({}, DEFAULT_SETTINGS, await this.loadData());
+    const stored: unknown = await this.loadData();
+    const data = isRecord(stored) ? (stored as Partial<AgentSettings>) : {};
+    this.settings = { ...DEFAULT_SETTINGS, ...data };
   }
 
   async saveSettings(): Promise<void> {
@@ -459,219 +466,206 @@ class AgentSettingTab extends PluginSettingTab {
     super(app, plugin);
   }
 
-  display(): void {
-    const { containerEl } = this;
-    containerEl.empty();
+  /**
+   * 声明式设置（Obsidian 1.13+）：整页由这份定义渲染，用户还能在设置搜索里
+   * 直接搜到每一项。minAppVersion 就是 1.13.0，所以不再保留命令式 display()。
+   */
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [
+      {
+        type: "group",
+        heading: "模型",
+        items: [
+          {
+            name: "API Base URL",
+            desc: "OpenAI 兼容端点。DeepSeek 填 https://api.deepseek.com；Kimi 填 https://api.moonshot.cn/v1",
+            control: { type: "text", key: "baseUrl", placeholder: "https://api.deepseek.com" },
+          },
+          {
+            name: "模型名",
+            desc: "必须支持工具调用（function calling）",
+            control: { type: "text", key: "model", placeholder: "deepseek-chat" },
+          },
+          {
+            // Key 要打码显示，控制项里的 text 是明文的，所以这一行用自定义渲染
+            name: "API Key",
+            desc: "优先存入 Obsidian SecretStorage；不可用时才会落到 data.json",
+            render: (setting) => {
+              setting.addText((t) => {
+                t.inputEl.type = "password";
+                t.setPlaceholder("sk-...")
+                  .setValue(this.plugin.settings.apiKey)
+                  .onChange(async (v) => {
+                    await this.plugin.saveApiKey(v.trim());
+                  });
+              });
+            },
+          },
+          {
+            name: "测试连接",
+            desc: "发一次最小请求，验证地址 / Key / 模型名",
+            render: (setting) => {
+              setting.addButton((b) =>
+                b.setButtonText("测试").onClick(async () => {
+                  b.setDisabled(true);
+                  b.setButtonText("测试中…");
+                  try {
+                    const reply = await new Provider(() => this.plugin.agentConfig()).testConnection();
+                    new Notice(`连接正常，模型回复：${reply.slice(0, 50)}`);
+                  } catch (e) {
+                    new Notice(`失败：${e instanceof Error ? e.message : String(e)}`, 10000);
+                  } finally {
+                    b.setDisabled(false);
+                    b.setButtonText("测试");
+                  }
+                }),
+              );
+            },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "行为",
+        items: [
+          {
+            name: "温度",
+            desc: "改文件建议低一些，0.2 ~ 0.4",
+            control: {
+              type: "slider",
+              key: "temperature",
+              min: 0,
+              max: 1,
+              step: 0.1,
+              displayFormat: (v) => v.toFixed(1),
+            },
+          },
+          {
+            name: "单次回复上限（max_tokens）",
+            desc:
+              "思考型模型（glm、deepseek-r1、qwen-thinking 等）会先用掉大量 token 想事情，" +
+              "额度给小了正文会是空的。这类模型建议 16000 以上。",
+            control: { type: "slider", key: "maxTokens", min: 1024, max: 32768, step: 1024 },
+          },
+          {
+            name: "最大步数",
+            desc: "单次任务最多允许的模型轮次，防止失控长跑",
+            control: { type: "slider", key: "maxSteps", min: 5, max: 50, step: 1 },
+          },
+          {
+            name: "改几个文件后开始逐次确认",
+            desc: "批量改动时的安全阀。达到阈值后，每一次写入都要弹窗确认",
+            control: { type: "slider", key: "confirmAfterFiles", min: 1, max: 30, step: 1 },
+          },
+          {
+            name: "请求超时（秒）",
+            desc:
+              "等模型响应的上限。非流式是整段上限；流式指「连续这么久没有新内容」才算超时。网络差可调大",
+            control: { type: "number", key: "requestTimeoutSec", min: 10, max: 600, step: 10 },
+          },
+          {
+            name: "隐私模式",
+            desc: "开启后禁用所有写工具，只允许读取与检索。切换即时生效，无需重载",
+            control: { type: "toggle", key: "readOnly" },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "AI 工作区",
+        items: [
+          // 探测结果随目录输入变化，setControlValue 里会 update() 重算这一行
+          { name: "工作区状态", desc: this.plugin.workspaceStatusText() },
+          {
+            name: "AI 工作区目录",
+            desc:
+              "修改记录（03）、工作记忆（04/05）、检查清单（01/02）都放在这个目录下。" +
+              "留空自动探测：库里有 AI 目录就启用；指定目录也必须真实存在才启用，插件绝不凭空创建。",
+            control: { type: "text", key: "aiDir", placeholder: "AI" },
+          },
+          {
+            name: "额外 skill 目录",
+            desc: "逗号分隔（支持中文逗号），如「skills,模板/skills」。skill 目录对模型禁写",
+            control: { type: "text", key: "skillDirs", placeholder: "skills" },
+          },
+          {
+            name: "额外保护路径",
+            desc: "逗号分隔的文件名或目录（目录以 / 结尾，如「重要/」）。命中后改动前需要你确认",
+            control: { type: "text", key: "protectedPaths", placeholder: "如：索引.md,归档/" },
+          },
+        ],
+      },
+      {
+        type: "group",
+        heading: "关于",
+        items: [
+          {
+            name: "任务恢复与 diff",
+            desc:
+              "单次任务失败时会保留 checkpoint，可用命令「继续未完成的任务」恢复。" +
+              "所有写操作都会先展示 diff，拒绝后文件保持不变。",
+          },
+        ],
+      },
+    ];
+  }
 
-    new Setting(containerEl).setName("模型").setHeading();
+  /** 控制项读值。超时在设置页用「秒」，存储用毫秒，这里做一次换算 */
+  getControlValue(key: string): unknown {
+    const s = this.plugin.settings;
+    switch (key) {
+      case "requestTimeoutSec":
+        return Math.round(s.requestTimeoutMs / 1000);
+      case "baseUrl":
+      case "model":
+      case "aiDir":
+      case "skillDirs":
+      case "protectedPaths":
+      case "temperature":
+      case "maxTokens":
+      case "maxSteps":
+      case "confirmAfterFiles":
+      case "readOnly":
+        return s[key];
+      default:
+        return undefined;
+    }
+  }
 
-    new Setting(containerEl)
-      .setName("API Base URL")
-      .setDesc("OpenAI 兼容端点。DeepSeek 填 https://api.deepseek.com；Kimi 填 https://api.moonshot.cn/v1")
-      .addText((t) =>
-        t
-          .setPlaceholder("https://api.deepseek.com")
-          .setValue(this.plugin.settings.baseUrl)
-          .onChange(async (v) => {
-            this.plugin.settings.baseUrl = v.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("模型名")
-      .setDesc("必须支持工具调用（function calling）")
-      .addText((t) =>
-        t
-          .setPlaceholder("deepseek-chat")
-          .setValue(this.plugin.settings.model)
-          .onChange(async (v) => {
-            this.plugin.settings.model = v.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("API Key")
-      .setDesc("优先存入 Obsidian SecretStorage；不可用时才会落到 data.json")
-      .addText((t) => {
-        t.inputEl.type = "password";
-        t.setPlaceholder("sk-...")
-          .setValue(this.plugin.settings.apiKey)
-          .onChange(async (v) => {
-            await this.plugin.saveApiKey(v.trim());
-          });
-      });
-
-    new Setting(containerEl)
-      .setName("测试连接")
-      .setDesc("发一次最小请求，验证地址 / Key / 模型名")
-      .addButton((b) =>
-        b.setButtonText("测试").onClick(async () => {
-          b.setDisabled(true);
-          b.setButtonText("测试中…");
-          try {
-            const reply = await new Provider(() => this.plugin.agentConfig()).testConnection();
-            new Notice(`连接正常，模型回复：${reply.slice(0, 50)}`);
-          } catch (e) {
-            new Notice(`失败：${e instanceof Error ? e.message : String(e)}`, 10000);
-          } finally {
-            b.setDisabled(false);
-            b.setButtonText("测试");
-          }
-        })
-      );
-
-    new Setting(containerEl).setName("行为").setHeading();
-
-    new Setting(containerEl)
-      .setName("温度")
-      .setDesc("改文件建议低一些，0.2 ~ 0.4")
-      .addSlider((s) =>
-        s
-          .setLimits(0, 1, 0.1)
-          .setValue(this.plugin.settings.temperature)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.temperature = v;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("单次回复上限（max_tokens）")
-      .setDesc(
-        "思考型模型（glm、deepseek-r1、qwen-thinking 等）会先用掉大量 token 想事情，" +
-          "额度给小了正文会是空的。这类模型建议 16000 以上。",
-      )
-      .addSlider((s) =>
-        s
-          .setLimits(1024, 32768, 1024)
-          .setValue(this.plugin.settings.maxTokens)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.maxTokens = v;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("最大步数")
-      .setDesc("单次任务最多允许的模型轮次，防止失控长跑")
-      .addSlider((s) =>
-        s
-          .setLimits(5, 50, 1)
-          .setValue(this.plugin.settings.maxSteps)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.maxSteps = v;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("改几个文件后开始逐次确认")
-      .setDesc("批量改动时的安全阀。达到阈值后，每一次写入都要弹窗确认")
-      .addSlider((s) =>
-        s
-          .setLimits(1, 30, 1)
-          .setValue(this.plugin.settings.confirmAfterFiles)
-          .setDynamicTooltip()
-          .onChange(async (v) => {
-            this.plugin.settings.confirmAfterFiles = v;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("请求超时（秒）")
-      .setDesc("等模型响应的上限。非流式是整段上限；流式指「连续这么久没有新内容」才算超时。网络差可调大")
-      .addText((t) =>
-        t
-          .setValue(String(Math.round(this.plugin.settings.requestTimeoutMs / 1000)))
-          .onChange(async (v) => {
-            const sec = Number(v);
-            // 只在输入合法时落盘；非法输入保留旧值，避免存进 0/NaN 让超时彻底失效
-            if (Number.isFinite(sec) && sec >= 10 && sec <= 600) {
-              this.plugin.settings.requestTimeoutMs = Math.round(sec * 1000);
-              await this.plugin.saveSettings();
-            }
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("隐私模式")
-      .setDesc("开启后禁用所有写工具，只允许读取与检索。切换即时生效，无需重载")
-      .addToggle((t) =>
-        t.setValue(this.plugin.settings.readOnly).onChange(async (v) => {
-          this.plugin.settings.readOnly = v;
-          await this.plugin.saveSettings();
-          new Notice("隐私模式已" + (v ? "开启" : "关闭") + "，下一次工具调用起生效");
-        })
-      );
-
-    // ---------------------------------------------------------------------------
-    // AI 工作区（WP3）：记忆区 / 修改记录 / 检查清单 / skill 目录
-    // ---------------------------------------------------------------------------
-
-    new Setting(containerEl).setName("AI 工作区").setHeading();
-    // 探测状态要随输入刷新，所以先拿到底层元素
-    const statusEl = containerEl.createEl("p", { cls: "setting-item-description" });
-    const refreshStatus = (): void => {
-      statusEl.setText(this.plugin.workspaceStatusText());
-    };
-    refreshStatus();
-
-    new Setting(containerEl)
-      .setName("AI 工作区目录")
-      .setDesc(
-        "修改记录（03）、工作记忆（04/05）、检查清单（01/02）都放在这个目录下。" +
-          "留空自动探测：库里有 AI 目录就启用；指定目录也必须真实存在才启用，插件绝不凭空创建。",
-      )
-      .addText((t) =>
-        t
-          .setPlaceholder("AI")
-          .setValue(this.plugin.settings.aiDir)
-          .onChange(async (v) => {
-            this.plugin.settings.aiDir = v.trim();
-            await this.plugin.saveSettings();
-            refreshStatus();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("额外 skill 目录")
-      .setDesc("逗号分隔（支持中文逗号），如「skills,模板/skills」。skill 目录对模型禁写")
-      .addText((t) =>
-        t
-          .setPlaceholder("skills")
-          .setValue(this.plugin.settings.skillDirs)
-          .onChange(async (v) => {
-            this.plugin.settings.skillDirs = v.trim();
-            await this.plugin.saveSettings();
-            refreshStatus();
-          })
-      );
-
-    new Setting(containerEl)
-      .setName("额外保护路径")
-      .setDesc("逗号分隔的文件名或目录（目录以 / 结尾，如「重要/」）。命中后改动前需要你确认")
-      .addText((t) =>
-        t
-          .setPlaceholder("如：索引.md,归档/")
-          .setValue(this.plugin.settings.protectedPaths)
-          .onChange(async (v) => {
-            this.plugin.settings.protectedPaths = v.trim();
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl).setName("关于").setHeading();
-    containerEl.createEl("p", {
-      cls: "setting-item-description",
-      text:
-        "单次任务失败时会保留 checkpoint，可用命令「继续未完成的任务」恢复。" +
-        "所有写操作都会先展示 diff，拒绝后文件保持不变。",
-    });
+  /** 控制项写值：落盘后按需重算依赖它的展示行 */
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    const s = this.plugin.settings;
+    switch (key) {
+      case "requestTimeoutSec": {
+        const sec = Number(value);
+        // 非法输入保留旧值，避免存进 0/NaN 让超时彻底失效
+        if (Number.isFinite(sec) && sec >= 10 && sec <= 600) {
+          s.requestTimeoutMs = Math.round(sec * 1000);
+        }
+        break;
+      }
+      case "baseUrl":
+      case "model":
+      case "aiDir":
+      case "skillDirs":
+      case "protectedPaths":
+        if (typeof value === "string") s[key] = value.trim();
+        break;
+      case "temperature":
+      case "maxTokens":
+      case "maxSteps":
+      case "confirmAfterFiles":
+        if (typeof value === "number" && Number.isFinite(value)) s[key] = value;
+        break;
+      case "readOnly":
+        s.readOnly = value === true;
+        new Notice("隐私模式已" + (s.readOnly ? "开启" : "关闭") + "，下一次工具调用起生效");
+        break;
+      default:
+        return;
+    }
+    await this.plugin.saveSettings();
+    // 工作区状态行的文案由目录输入推导，改完要重算
+    if (key === "aiDir" || key === "skillDirs") this.update();
   }
 }

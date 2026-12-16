@@ -22,9 +22,11 @@ import { executeTool, getToolSpecs, toolNames, type ToolContext } from "./tools"
 import { AWAITING_HINT } from "./types";
 import { defaultLayout, resolveLayout, type WorkspaceLayout, type WorkspaceSettings } from "./workspace";
 import { parseProtectedPaths } from "./guard";
-import type { AgentConfig, ChatMessage, Completion, HistoryTurn, LoopEvent, RunState, ToolCall, Usage } from "./types";
+import type { AgentConfig, ChatMessage, Completion, HistoryTurn, LoopEvent, RunState, Usage } from "./types";
+import { sleep } from "../util/timers";
+import { vaultConfigDir } from "../util/vaultdirs";
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+/** 引擎重试 / 轮询间隔都在这里，避免各处裸调定时器 */
 
 /** 写文件类工具，用于统计「这次 run 动了哪些文件」 */
 /**
@@ -75,7 +77,7 @@ ${memoryBlock ? `${memoryBlock}\n` : ""}${checklistBlock ? `${checklistBlock}\n`
 3. **优先 patch_file**。它做精确替换，安全且省 token。只有当内容需要整体重写时才用 write_file。**old 必须是从行首到行尾的完整一行（或多行连续完整行），不能只写半句**——只写半句永远匹配不上。
 4. **路径必须真实存在**。不确定路径就先 list_files 或 search，不要猜。
 5. **路径用相对形式**，如 \`读书/置身事内.md\`。不要用绝对路径，不要用 \`..\`。
-6. **不要碰 \`.obsidian/\`**。那是插件配置目录，改了会破坏用户的 Obsidian。
+6. **不要碰配置目录 \`${vaultConfigDir() || "配置目录"}/\`**。那里是 Obsidian 与插件的配置，改了会破坏用户的 Obsidian。
 7. **密钥类文件会被拒绝**。文件名含 .env / credentials / id_rsa / *.pem 等的文件一律拒绝访问（包括读取），这是有意为之，不要换路径重试，也不要猜内容。
 8. **一次只做一件事**。用户的指令包含多步时，按顺序做，每步做完再做下一步。
 ${principle9 ? `${principle9}\n` : ""}10. **删东西一律走回收站**（trash_note / trash_folder），不要用 write_file 清空内容冒充删除。
@@ -116,7 +118,7 @@ export interface LoopDeps {
   app: App;
   provider: Provider;
   getConfig: () => AgentConfig;
-  /** 插件目录，如 .obsidian/plugins/local-harness */
+  /** 插件目录，如 <configDir>/plugins/local-harness */
   pluginDir: string;
   log: { info(s: string): void; warn(s: string): void; error(s: string): void };
   confirm: ToolContext["confirm"];
@@ -650,7 +652,7 @@ export class AgentLoop {
           // 已经吐过字就不能再退回非流式重发，否则用户会看到内容重复一遍
           if (gotDelta) throw streamErr;
           this.deps.log.warn(
-            `流式不可用，退回非流式：${streamErr instanceof Error ? streamErr.message : streamErr}`,
+            `流式不可用，退回非流式：${streamErr instanceof Error ? streamErr.message : String(streamErr)}`,
           );
           return await p.chat(messages, tools);
         } finally {
