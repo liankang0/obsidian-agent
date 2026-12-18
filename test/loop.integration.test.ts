@@ -273,6 +273,32 @@ test("多轮上下文：不传 history 时行为不变", async () => {
   );
 });
 
+test("多轮上下文：history 末尾已是本轮用户消息时不重复注入（ChatView 的调用方式）", async () => {
+  const seen: unknown[][] = [];
+  const { loop } = makeLoop({ script: [{ content: "好", toolCalls: [] }] });
+  const anyLoop = loop as unknown as { deps: { provider: { chat: unknown } } };
+  anyLoop.deps.provider.chat = async (messages: unknown[]) => {
+    seen.push(messages.map((m) => ({ ...(m as Record<string, unknown>) })));
+    return { content: "好", toolCalls: [] };
+  };
+
+  // ChatView.sendText 的真实顺序：先把本轮问题 push 进 history，再把整个 history 传给 loop.start
+  await loop.start("帮我查一下今天安排", () => undefined, [
+    { role: "user", content: "上一句" },
+    { role: "assistant", content: "上一句的回答" },
+    { role: "user", content: "帮我查一下今天安排" },
+  ]);
+
+  const msgs = seen[0] as Array<{ role: string; content: string }>;
+  assert.deepEqual(
+    msgs.map((m) => m.role),
+    ["system", "user", "assistant", "user"],
+    "历史 + 本轮用户消息，本轮只能出现一次",
+  );
+  assert.equal(msgs.filter((m) => m.role === "user" && m.content === "帮我查一下今天安排").length, 1);
+  assert.equal(msgs[msgs.length - 1].content, "帮我查一下今天安排");
+});
+
 test("空回复：第一次空会重试，第二次正常就完成", async () => {
   const { loop } = makeLoop({
     script: [

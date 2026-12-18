@@ -712,9 +712,9 @@ reg({
   spec: {
     name: "read_file",
     description:
-      "读取一篇笔记的内容。默认整篇返回；超过 " +
-        MAX_OUTPUT_CHARS +
-        " 字符会被截断，此时必须改用 from/to 分段读取。修改任何文件前都应先读它。",
+      "读取笔记内容。默认整篇；超过 " +
+      MAX_OUTPUT_CHARS +
+      " 字符会截断，须改用 from/to 分段。改文件前先读。",
     parameters: {
       type: "object",
       properties: {
@@ -734,18 +734,17 @@ reg({
   spec: {
     name: "read_files",
     description:
-      "一次读多篇笔记（最多 20 个）。要读 3 个以上文件时用它，别一个一个 read_file——" +
-      "每多一步就要把上下文重发一遍，步数就是钱。单篇超 3000 字符会截断（那篇单独用 read_file 分段读）。",
+      "一次读多篇（最多 20 个；单篇默认 3000 字符，超出截断）。读 3 篇以上用它，别逐个 read_file。被截断的那篇单独 read_file 分段读。",
     parameters: {
       type: "object",
       properties: {
         paths: {
           type: "array",
           items: { type: "string" },
-          description: "相对 Vault 根目录的路径数组，如 [\"a.md\", \"b.md\"]",
+          description: "路径数组，如 [\"a.md\",\"b.md\"]",
         },
-        perFileChars: { type: "number", description: "单篇最多返回多少字符，默认 3000" },
-        totalChars: { type: "number", description: "本次总量上限，默认 12000" },
+        perFileChars: { type: "number", description: "单篇上限，默认 3000" },
+        totalChars: { type: "number", description: "总量上限，默认 12000" },
       },
       required: ["paths"],
       additionalProperties: false,
@@ -757,12 +756,12 @@ reg({
 reg({
   spec: {
     name: "list_files",
-    description: "按 glob 列出 Vault 内的文件。用于确认路径或了解一个目录下有什么。",
+    description: "按 glob 列出 Vault 文件，确认路径或看目录里有什么。",
     parameters: {
       type: "object",
       properties: {
-        glob: { type: "string", description: "glob 模式，如 读书/*.md 或 **/*.md，默认 **/*.md" },
-        limit: { type: "number", description: "最多返回条数，默认 100" },
+        glob: { type: "string", description: "如 读书/*.md 或 **/*.md，默认 **/*.md" },
+        limit: { type: "number", description: "默认 100" },
       },
       additionalProperties: false,
     },
@@ -773,14 +772,13 @@ reg({
 reg({
   spec: {
     name: "search",
-    description:
-      "在全部 Markdown 笔记中做关键词或正则检索，返回命中文件与上下文片段。用于「找出所有提到 X 的笔记」。",
+    description: "在全部 Markdown 笔记里做关键词或正则检索，返回命中文件与片段。",
     parameters: {
       type: "object",
       properties: {
         query: { type: "string", description: "关键词或正则" },
-        regex: { type: "boolean", description: "是否按正则解释，默认 false" },
-        limit: { type: "number", description: "最多返回条数，默认 20" },
+        regex: { type: "boolean", description: "按正则解释，默认 false" },
+        limit: { type: "number", description: "默认 20" },
       },
       required: ["query"],
       additionalProperties: false,
@@ -792,7 +790,7 @@ reg({
 reg({
   spec: {
     name: "get_links",
-    description: "读取一篇笔记的出链、嵌入、标签、标题结构。了解它引用了谁。",
+    description: "读一篇笔记的出链、嵌入、标签、标题结构。",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "相对 Vault 的路径" } },
@@ -806,7 +804,7 @@ reg({
 reg({
   spec: {
     name: "get_backlinks",
-    description: "读取一篇笔记的反链。了解谁引用了它，常用于判断改动的影响面。",
+    description: "读一篇笔记的反链，判断改动影响面。",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "相对 Vault 的路径" } },
@@ -820,14 +818,12 @@ reg({
 reg({
   spec: {
     name: "patch_file",
-    description:
-      "在笔记中做一次精确文本替换。old 必须在文件中唯一出现，否则失败（0 次或多次都会报错）。" +
-      "小改动一律用它，不要用 write_file。",
+    description: "精确文本替换：old 必须在文件中唯一（0 次或多次都失败）。小改动一律用它，别用 write_file。",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "相对 Vault 的路径" },
-        old: { type: "string", description: "要被替换的原文，必须唯一，建议带上前后各一行" },
+        old: { type: "string", description: "被替换的原文，须唯一，建议带前后各一行" },
         new: { type: "string", description: "替换后的文本" },
       },
       required: ["path", "old", "new"],
@@ -841,17 +837,14 @@ reg({
   spec: {
     name: "create_note",
     description:
-      "新建一篇笔记（自动创建父目录）。目标已存在时默认失败，避免误覆盖；overwrite=true 整篇覆盖前必须先 read_file（本次任务里读过、内容没变），否则会被拒绝。",
+      "新建笔记（自动建父目录）。已存在时默认失败；overwrite=true 整篇覆盖前须先 read_file（本次任务读过且内容未变），否则拒绝。",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "相对 Vault 的路径，需含 .md" },
         content: { type: "string", description: "笔记内容" },
         overwrite: { type: "boolean", description: "已存在时是否覆盖，默认 false" },
-        allowShrink: {
-          type: "boolean",
-          description: "确认要把文件大幅精简（新内容不足原文 40%）时才传 true，否则会被当成截断拒绝",
-        },
+        allowShrink: { type: "boolean", description: "确认大幅精简（不足原文 40%）才传 true" },
       },
       required: ["path", "content"],
       additionalProperties: false,
@@ -864,16 +857,13 @@ reg({
   spec: {
     name: "write_file",
     description:
-      "整篇覆盖一篇已存在的笔记。高危：会丢失原文，必须慎用。前置条件：本次任务里必须先 read_file 读过它，且读过之后文件没被改过；否则会被拒绝。新内容不足原文 40% 时会被当成截断拒绝，确认要精简就传 allowShrink=true。",
+      "整篇覆盖已有笔记（高危）。须本次任务 read_file 读过且内容未变，否则拒绝；新内容不足原文 40% 当作截断拒绝，确认精简传 allowShrink=true。",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "相对 Vault 的路径" },
         content: { type: "string", description: "新的完整内容" },
-        allowShrink: {
-          type: "boolean",
-          description: "确认要把文件大幅精简（新内容不足原文 40%）时才传 true",
-        },
+        allowShrink: { type: "boolean", description: "确认大幅精简（不足原文 40%）才传 true" },
       },
       required: ["path", "content"],
       additionalProperties: false,
@@ -885,7 +875,7 @@ reg({
 reg({
   spec: {
     name: "open_note",
-    description: "在界面中打开一篇笔记，让用户看到当前在讨论什么。无副作用。",
+    description: "在界面打开这篇笔记给用户看，无副作用。",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "相对 Vault 的路径" } },
@@ -901,13 +891,12 @@ reg({
 reg({
   spec: {
     name: "search_by_tag",
-    description:
-      "按标签找笔记（比全文 search 准得多）。标签不带 # 也行；查父标签 android 会同时命中 android/compose 这类子标签。",
+    description: "按标签找笔记（比全文搜索准；不带 # 也行，父标签含子标签）。",
     parameters: {
       type: "object",
       properties: {
-        tag: { type: "string", description: "标签名，如 android 或 #android" },
-        limit: { type: "number", description: "最多返回多少条，默认 60" },
+        tag: { type: "string", description: "如 android 或 #android" },
+        limit: { type: "number", description: "默认 60" },
       },
       required: ["tag"],
       additionalProperties: false,
@@ -919,14 +908,13 @@ reg({
 reg({
   spec: {
     name: "list_by_frontmatter",
-    description:
-      "按 frontmatter 属性筛选笔记。只传 key 就是「哪些笔记有这个属性」；再传 value 做包含匹配。常用于找 status/难度/来源 某一类笔记。",
+    description: "按 frontmatter 属性筛选：只传 key = 哪些笔记有这个属性；再传 value 做包含匹配。",
     parameters: {
       type: "object",
       properties: {
         key: { type: "string", description: "属性名，如 status、difficulty、source" },
-        value: { type: "string", description: "可选，属性值（包含匹配）" },
-        limit: { type: "number", description: "最多返回多少条，默认 60" },
+        value: { type: "string", description: "可选，包含匹配" },
+        limit: { type: "number", description: "默认 60" },
       },
       required: ["key"],
       additionalProperties: false,
@@ -938,8 +926,7 @@ reg({
 reg({
   spec: {
     name: "move_note",
-    description:
-      "移动或重命名笔记，并且自动更新全库里指向它的 [[双链]]（这一点用 write_file 搬文件做不到）。目标存在时会被拒绝。",
+    description: "移动或重命名笔记，自动更新全库 [[双链]]；目标已存在会拒绝。",
     parameters: {
       type: "object",
       properties: {
@@ -957,8 +944,7 @@ reg({
 reg({
   spec: {
     name: "trash_note",
-    description:
-      "把一篇笔记移入回收站（不硬删，可恢复）。用户明确要求删除时才用；有反向链接时确认框会告警。删文件夹用 trash_folder。",
+    description: "笔记移入回收站（可恢复）。用户明确要求删除时才用；删文件夹用 trash_folder。",
     parameters: {
       type: "object",
       properties: { path: { type: "string", description: "要删的笔记路径" } },
@@ -972,8 +958,7 @@ reg({
 reg({
   spec: {
     name: "trash_folder",
-    description:
-      "把文件夹移入回收站。非空文件夹必须显式带 recursive: true，否则会被拒绝——避免手一滑删掉整个目录。",
+    description: "文件夹移入回收站；非空文件夹必须显式 recursive: true。",
     parameters: {
       type: "object",
       properties: {
@@ -991,21 +976,18 @@ reg({
   spec: {
     name: "ask_user",
     description:
-      "需要用户拍板时用它（批量改动的方案、有歧义的需求、要删东西前的确认）。" +
-      "调用后任务立刻暂停，等用户回复，面板会显示「已暂停，等你回话」。" +
-      "不要用普通文字提问——普通文字会被当成「任务完成」，用户看不到需要他回复。" +
-      "能穷举出选项时一定要给 options（2-6 个，每个是一句人话）：用户在手机上点一下就能答，" +
-      "省得打字。只有真正开放的问题才不给选项。",
+      "需要用户拍板时用（批量方案、歧义需求、删除前确认）。调用后任务暂停，等用户回复；" +
+      "不要用普通文字提问（会被当成任务完成）。能穷举就给 options（2-6 个，一句人话），用户点一下即答。",
     parameters: {
       type: "object",
       properties: {
-        question: { type: "string", description: "要问用户的问题，含方案要点" },
+        question: { type: "string", description: "要问的问题，含方案要点" },
         options: {
           type: "array",
           items: { type: "string" },
-          description: "可点选的答案（2-6 个）。用户点的就是这句文字，直接当回复发回来",
+          description: "可点选的答案（2-6 个）；用户点的文字原样当回复",
         },
-        multiple: { type: "boolean", description: "是否允许多选（面板会出现「提交」按钮）" },
+        multiple: { type: "boolean", description: "是否多选" },
       },
       required: ["question"],
     },
@@ -1029,8 +1011,7 @@ reg({
 reg({
   spec: {
     name: "read_checklist",
-    description:
-      "取准则检查清单全文：kind=pre 是任务前清单（AI/01），kind=post 是任务后质检清单（AI/02）。结束任务前逐项核对时用。",
+    description: "取准则检查清单全文：pre=任务前（AI/01），post=任务后质检（AI/02）。",
     parameters: {
       type: "object",
       properties: { kind: { type: "string", enum: ["pre", "post"], description: "pre 或 post" } },
@@ -1043,8 +1024,7 @@ reg({
 reg({
   spec: {
     name: "use_skill",
-    description:
-      "读取某个 skill 的完整内容。system prompt 里只列了名字和一句话描述，任务匹配某个 skill 时用这个读全文再照做。",
+    description: "读取指定 skill 的全文（prompt 里只有名字与描述），任务匹配时读完照做。",
     parameters: {
       type: "object",
       properties: { name: { type: "string", description: "skill 名字或路径" } },
@@ -1095,13 +1075,13 @@ reg({
   spec: {
     name: "record_memory",
     description:
-      "回写工作记忆（准则 Step 4）。kind=working 记入 AI/04 的「当前活跃任务」，kind=history 追加到 AI/05。任务做完且修改了文件时应该调用一次。",
+      "回写工作记忆（Step 4）：kind=working 记入 AI/04「当前活跃任务」，kind=history 追加 AI/05。改完文件后调用一次。",
     parameters: {
       type: "object",
       properties: {
         kind: { type: "string", enum: ["working", "history"], description: "写哪个区，默认 working" },
         title: { type: "string", description: "一句话任务标题" },
-        content: { type: "string", description: "做了什么、结论是什么、下一步是什么" },
+        content: { type: "string", description: "做了什么、结论、下一步" },
       },
       required: ["title", "content"],
       additionalProperties: false,
@@ -1444,8 +1424,7 @@ export function getToolSpecs(ctx: ToolContext): ToolSpec[] {
       s.name === "record_memory"
         ? {
             ...s,
-            description:
-              "回写工作记忆（准则 Step 4）。当前 AI 工作区未启用，调用只会得到 written:false 的说明，不会写任何文件。",
+            description: "回写工作记忆。当前 AI 工作区未启用，调用只会返回 written:false，不会写文件。",
           }
         : s,
     );
@@ -1455,13 +1434,13 @@ export function getToolSpecs(ctx: ToolContext): ToolSpec[] {
       if (s.name === "record_memory") {
         return {
           ...s,
-          description: `回写工作记忆（准则 Step 4）。kind=working 记入 ${l.workingPath} 的「当前活跃任务」，kind=history 追加到 ${l.historyPath}。任务做完且修改了文件时应该调用一次。`,
+          description: `回写工作记忆：kind=working 记入 ${l.workingPath}，kind=history 追加 ${l.historyPath}。改完文件后调用一次。`,
         };
       }
       if (s.name === "read_checklist") {
         return {
           ...s,
-          description: `取准则检查清单全文：kind=pre 是任务前清单（${l.preChecklistPath}），kind=post 是质检清单（${l.postChecklistPath}）。结束任务前逐项核对时用。`,
+          description: `取准则检查清单全文：pre=${l.preChecklistPath}，post=${l.postChecklistPath}。`,
         };
       }
       return s;

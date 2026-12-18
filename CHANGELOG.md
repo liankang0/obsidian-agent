@@ -4,6 +4,23 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.7] — 2026-12-18
+
+### 优化（每步固定 token 开销）与两处修复
+
+- **去掉重复的用户消息**：`ChatView` 先把本轮问题 push 进 `history` 再传给 `loop.start`，`start` 又追加一次 `userText`，同一句话在 `messages` 里出现两遍。现在 `start` 会剥掉 `history` 末尾与 `userText` 相同的那条（长输入时能省一截）。
+- **精简固定提示**（每步都会重发一遍的部分）：
+  - system prompt 固定部分 2277 → 1750 字符（15 条工作原则逐条压缩措辞，规则不减，测试钉住的措辞保留）；
+  - 19 个工具 schema 6515 → 5923 字符（描述更短，参数与行为不变）；
+  - 工作记忆注入：每条正文 220→140 字、最近一条对话 600→380 字，块首说明也收短（实测块 1628 → 约 950 字符）；
+  - 新增 `test/prompt-budget.test.ts` 钉上限（system ≤ 2000、tools ≤ 6200、记忆块 ≤ 1100 字符），防止以后无声涨回去。
+- **修复数据目录被拼成 `.obsidian/.obsidian/...`**：`manifest.dir` 本身已是 vault 相对路径（含 configDir），`configureVaultDirs` 又拼了一次。启动时会把旧嵌套目录里的 `chat-history.json` / `state` / `logs` / `spill` 迁移到正确目录：只搬目标不存在的文件，不覆盖新数据，旧文件失败不删。
+
+### 验证
+
+- 单元测试 360 项通过（新增：history 去重、prompt 预算、vaultdirs 迁移）。
+- 按 0.4.6 的查生日记录核算：3 步累计 19,599↑ + 233↓、79.7% 命中缓存，固定部分占约 87%；本次改动后同等任务的固定开销约少 16% 字符（约 0.9k token / 步）。
+
 ## [0.4.6] — 2026-12-18
 
 ### 修复（0.4.5 审核报 Error：用了高于 minAppVersion 的 API）

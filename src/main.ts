@@ -17,7 +17,7 @@ import { configureSpillRoot, spillDir, SPILL_KEEP_DAYS } from "./agent/spill";
 import { undoRun, type UndoReport } from "./agent/undo";
 import { resolveLayout, type WorkspaceSettings } from "./agent/workspace";
 import { isRecord } from "./util/value";
-import { configureVaultDirs, pluginDataDir } from "./util/vaultdirs";
+import { configureVaultDirs, legacyPluginDataDir, migrateLegacyPluginData, pluginDataDir } from "./util/vaultdirs";
 
 const SECRET_ID = "local-harness-api-key";
 
@@ -157,6 +157,11 @@ export default class ObsidianAgentPlugin extends Plugin {
     configureVaultDirs(this.app, this.manifest.dir, this.manifest.id);
     // 插件目录：<configDir>/plugins/local-harness
     this.pluginDir = pluginDataDir() || `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    // 0.4.1–0.4.6 把数据目录拼成了 <configDir>/<configDir>/plugins/...：把旧数据搬回来
+    const legacyDir = legacyPluginDataDir();
+    if (legacyDir) {
+      await migrateLegacyPluginData(this.app.vault.adapter, legacyDir, this.pluginDir).catch(() => 0);
+    }
     // 外溢目录跟着真实插件目录走，不再写死 id（改名/换目录时不用改代码）
     configureSpillRoot(`${this.pluginDir}/spill`);
 

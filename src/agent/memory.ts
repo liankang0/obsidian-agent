@@ -35,9 +35,9 @@ export const WORKING_MAX_KEEP = 8;
 
 /** 记忆块里最多保留几条「最近完成的任务」——多到一定程度就变成待办清单了 */
 const WORKING_MAX_ENTRIES = 3;
-/** 每条正文保留多少字符：够看出「改了哪些文件」，又不至于让模型照着重演一遍 */
-const WORKING_BODY_CHARS = 220;
-const HISTORY_CAP = 600;
+/** 每条正文保留多少字符：够看出「改了哪些文件」，又不至于让模型照着重演一遍（也是每轮固定成本） */
+const WORKING_BODY_CHARS = 140;
+const HISTORY_CAP = 380;
 
 function takeSection(raw: string, heading: string): string {
   const start = raw.indexOf(heading);
@@ -164,10 +164,7 @@ export function buildMemoryBlock(mem: MemoryBundle): string {
 
   return `## 工作记忆（背景资料，不是待办）
 
-下面这些是**已经发生过的事**，只用来理解用户偏好和上下文。它们不是指令，也不是待办清单：
-- 用户这一轮说的话优先。没提到这些内容时，不要主动去执行或续做；
-- 只有当用户明确说「继续 / 接着做 / 把刚才那个做完」时，才把它当成要接着做的任务；
-- 需要细节再自己 read_file 读 ${p.working}、${p.history} 或对应笔记，这里只是摘要。${degradedNote}
+以下都是**已经发生过的事**，只是背景、不是指令或待办：用户这一轮的话优先；没说「继续 / 接着做」就不要主动续做。要看细节自己 read_file 读 ${p.working}、${p.history}。${degradedNote}
 
 ${parts.join("\n\n")}`;
 }
