@@ -23,7 +23,7 @@
 |---|---|
 | 运行位置 | 全部在插件内（agent 循环、检索、工具执行）；只有推理请求发往模型 API |
 | 模型接入 | OpenAI 兼容协议，`requestUrl` 直连；适配 DeepSeek、Kimi 等直连端点 |
-| 写入 | **候选 + diff 预览 + 人工确认**——绝不静默覆盖 |
+| 写入 | **候选 + diff 预览 + 人工确认**——绝不静默覆盖。整篇覆盖必须先在同一轮 `read_file` 读过；读完后被外部改过会拒绝；新内容不足原文 40% 视为疑似截断（需 `allowShrink`）；不吃目录级批准 |
 | 改文件 | 优先 `patch_file`（精确替换），而非整篇重写 |
 | 长任务 | 每步落 checkpoint，被杀后可续跑 |
 | 检索 | v0 用关键词/结构检索；向量检索有意后置 |
@@ -36,7 +36,7 @@ Agent 面板在手机上的实际运行画面（Android 真机）：
 
 工具清单：`read_file` / `read_files`（批量）/ `list_files` / `search` / `search_by_tag` / `list_by_frontmatter` / `get_links` / `get_backlinks` / `patch_file` / `create_note` / `write_file` / `move_note` / `trash_note` / `trash_folder` / `open_note` / `ask_user`（可暂停，带可点选项）/ `record_memory` / `use_skill` / `read_checklist`。
 
-安全护栏：敏感文件（`.env`、密钥、凭据）读写一律拒绝；`.obsidian/` 禁写；删除只进回收站，绝不硬删；改动文件数超过可配置阈值后，每次写入都需单独确认；连续工具失败触发熔断。
+安全护栏：敏感文件（`.env`、密钥、凭据）读写一律拒绝；`.obsidian/` 禁写；删除只进回收站，绝不硬删；改动文件数超过可配置阈值后，每次写入都需单独确认；整篇覆盖与受保护文件永远逐次单独确认（目录级批准只用于 `patch_file` 局部修改）；连续工具失败触发熔断。
 
 ## 网络请求披露
 

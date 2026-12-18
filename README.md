@@ -23,7 +23,7 @@ The trade-off: no Node.js inside the plugin — no shell, no `git`, no `ripgrep`
 |---|---|
 | Where it runs | Everything in the plugin (agent loop, retrieval, tool execution); only inference calls go to the model API |
 | Model access | OpenAI-compatible protocol via `requestUrl`; works with DeepSeek, Kimi, and other direct endpoints |
-| Writes | **Candidate + diff preview + manual confirm** — never silently overwrites |
+| Writes | **Candidate + diff preview + manual confirm** — never silently overwrites. A whole-file overwrite requires a prior `read_file` in the same run, is refused if the file changed since it was read, flags rewrites under 40% of the original as suspected truncation (needs `allowShrink`), and never inherits directory-level approval |
 | Editing | Prefers `patch_file` (exact replacement) over whole-file rewrites |
 | Long tasks | Checkpoint after every step; resume after being killed |
 | Retrieval | v0 uses keyword/structural search; vector search intentionally deferred |
@@ -36,7 +36,7 @@ The Agent panel running on a phone (Android, real device):
 
 Tools include: `read_file` / `read_files` (batch) / `list_files` / `search` / `search_by_tag` / `list_by_frontmatter` / `get_links` / `get_backlinks` / `patch_file` / `create_note` / `write_file` / `move_note` / `trash_note` / `trash_folder` / `open_note` / `ask_user` (pausable with tappable options) / `record_memory` / `use_skill` / `read_checklist`.
 
-Safety rails: sensitive files (`.env`, keys, credentials) are refused for both read and write; `.obsidian/` is off-limits; deletions go to the trash, never hard-deleted; after a configurable number of changed files every write requires individual confirmation; consecutive tool failures trip a circuit breaker.
+Safety rails: sensitive files (`.env`, keys, credentials) are refused for both read and write; `.obsidian/` is off-limits; deletions go to the trash, never hard-deleted; after a configurable number of changed files every write requires individual confirmation; whole-file overwrites and protected files are always confirmed individually (directory-level approval covers only local `patch_file` edits); consecutive tool failures trip a circuit breaker.
 
 ## Network use
 

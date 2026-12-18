@@ -57,6 +57,11 @@ export interface ToolContext {
   runId: string;
   /** 会话内审批记忆：批准过的目录不再逐次弹窗 */
   approvals: ApprovalStore;
+  /**
+   * 本 run 里模型「看过」的文件内容指纹（整篇写入前的硬闸）。
+   * 不在 run 之间持久化：续跑或重启后要重新 read_file 才能整篇覆盖。
+   */
+  observed?: Map<string, string>;
   /** 本轮可用的 skill（渐进披露：索引已在 prompt 里，正文按需读） */
   skills?: SkillMeta[];
   /** record_memory 成功后打个标：记忆区不算「用户文件改动」，但要能消掉 Step 4 的提醒 */
@@ -117,6 +122,72 @@ function truncate(text: string, limit = MAX_OUTPUT_CHARS): { text: string; trunc
     text: text.slice(0, limit),
     truncated: true,
   };
+}
+
+/** 换行归一化：指纹与比较都按 LF 算，避免 CRLF 差异造成假「文件被改过」 */
+function normEol(text: string): string {
+  return text.replace(/\r\n/g, "\n");
+}
+
+/** 内容指纹：长度 + FNV-1a。够判断「是不是同一份内容」，不是安全哈希 */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${text.length}:${h.toString(16)}`;
+}
+
+/** 本 run 的「模型看过哪些内容」记录；ctx 没带就懒建一份 */
+function observedOf(ctx: ToolContext): Map<string, string> {
+  if (!ctx.observed) ctx.observed = new Map();
+  return ctx.observed;
+}
+
+function markObserved(ctx: ToolContext, path: string, content: string): void {
+  observedOf(ctx).set(path, fingerprint(normEol(content)));
+}
+
+/** 大幅精简的护栏阈值：新内容不足原文的 40%（且原文不小于 400 字符）要显式确认 */
+const SHRINK_RATIO = 0.4;
+const SHRINK_MIN_OLD = 400;
+
+/**
+ * 整篇写入前的三道闸（借鉴 AGH 的 FS_NOT_OBSERVED / FS_STALE_VERSION / FS_TRUNCATION_GUARD）：
+ *  1. 这次任务里必须读过这份内容（或刚写过）——不许凭印象覆盖；
+ *  2. 读完之后被外部改过——拒绝并让它重新读；
+ *  3. 新内容不足原文 40%——疑似截断，要显式 allowShrink=true。
+ * 空文件不拦（没有可丢的内容）。
+ */
+async function assertWholeWriteSafe(
+  ctx: ToolContext,
+  path: string,
+  beforeRaw: string,
+  after: string,
+  allowShrink: boolean,
+): Promise<void> {
+  const before = normEol(beforeRaw);
+  const afterNorm = normEol(after);
+  if (before.length === 0) return;
+  const seen = observedOf(ctx).get(path);
+  if (!seen) {
+    throw new PathError(
+      `拒绝整篇覆盖 ${path}：本次任务里还没有读过这个文件。先用 read_file 看清现有内容；` +
+        "能局部改就用 patch_file，确实要整体重写再调用 write_file。",
+    );
+  }
+  if (seen !== fingerprint(before)) {
+    throw new PathError(
+      `拒绝整篇覆盖 ${path}：读过之后文件被改过了（当前内容与当时看到的不一致）。请重新 read_file 再写。`,
+    );
+  }
+  if (!allowShrink && before.length >= SHRINK_MIN_OLD && afterNorm.length < before.length * SHRINK_RATIO) {
+    throw new PathError(
+      `拒绝整篇覆盖 ${path}：新内容 ${afterNorm.length} 字符，不到原文 ${before.length} 字符的 40%，` +
+        "像是漏写或被截断。确认就是要大幅精简，请带 allowShrink=true 重试；否则用 patch_file 局部修改。",
+    );
+  }
 }
 
 /** .canvas / .base 是 JSON 格式：写入坏 JSON 会损坏整个文件且 Obsidian 打不开 */
@@ -182,7 +253,13 @@ async function readFile(ctx: ToolContext, args: Record<string, unknown>): Promis
 
   const file = getTFile(ctx.app, args.path);
   await assertReadableSize(ctx.app, file.path);
-  return sliceLines(file.path, await ctx.app.vault.cachedRead(file), args);
+  const raw = await ctx.app.vault.cachedRead(file);
+  const result = sliceLines(file.path, raw, args);
+  // 只有「完整读到」才算看过：分段读（from/to）或被截断的都不算，
+  // 否则模型凭半篇内容就能整篇覆盖，后面的闸形同虚设
+  const d = (result.data ?? {}) as { from?: number; to?: number; totalLines?: number; truncated?: boolean };
+  if (d.from === 1 && d.to === d.totalLines && !d.truncated) markObserved(ctx, file.path, raw);
+  return result;
 }
 
 
@@ -247,6 +324,8 @@ async function readFiles(ctx: ToolContext, args: Record<string, unknown>): Promi
       const budget = Math.max(200, Math.min(perFile, totalBudget - used));
       const cut = text.length > budget ? text.slice(0, budget) : text;
       used += cut.length;
+      // 没被截断的整篇读才算「看过」；截断的只给了前半篇，不能当作整篇依据
+      if (text.length <= budget) markObserved(ctx, displayPath, text);
       files.push({
         path: displayPath,
         ok: true,
@@ -408,13 +487,14 @@ async function getBacklinks(ctx: ToolContext, args: Record<string, unknown>): Pr
  * - deny 级直接抛错，没有覆盖通道
  * - confirm 级强制弹窗（不走审批记忆、不看文件数阈值），用户点接受才继续
  */
+/** 返回 true 表示本次调用已经就「受保护文件」单独确认过（调用方不要重复弹窗，也不要写进目录级记忆） */
 async function enforceGuard(
   ctx: ToolContext,
   path: string,
   tool: string,
   before: string,
   after: string,
-): Promise<void> {
+): Promise<boolean> {
   // 工作区未启用（aiDir=""）时守卫仍按默认 AI 目录保留 00-06 禁写：
   // 库里真有 AI/00-总指令.md 的话，不能因为功能关了就裸奔
   const hit = checkProtected(path, {
@@ -422,7 +502,7 @@ async function enforceGuard(
     ...(ctx.layout ? { skillDirs: ctx.layout.skillDirs } : {}),
     ...(ctx.protectedPaths ? { extraConsent: ctx.protectedPaths } : {}),
   });
-  if (!hit) return;
+  if (!hit) return false;
   if (hit.level === "deny") throw new PathError(hit.reason);
   const accepted = await ctx.confirm({
     tool,
@@ -432,6 +512,7 @@ async function enforceGuard(
     after,
   });
   if (!accepted) throw new PathError(`用户拒绝修改受保护文件 ${path}（AI 准则：默认不许改）。`);
+  return true;
 }
 
 async function patchFile(ctx: ToolContext, args: Record<string, unknown>): Promise<ToolResult> {
@@ -463,11 +544,15 @@ async function patchFile(ctx: ToolContext, args: Record<string, unknown>): Promi
   const patched = current.slice(0, range.start) + newText + current.slice(range.end);
   const invalid = structuredFileError(file.path, patched);
   if (invalid) return err(invalid);
-  await enforceGuard(ctx, file.path, "patch_file", oldText, newText);
+  const guarded = await enforceGuard(ctx, file.path, "patch_file", oldText, newText);
 
-  // 确认策略：该目录已被批准过就直接放行，否则累计改满 N 个文件后逐次确认
+  // 确认策略：该目录已被批准过就直接放行，否则累计改满 N 个文件后逐次确认。
+  // 受保护文件刚单独确认过的不再弹第二次，也不写进目录级记忆——那次只授权了这一个文件
   const mustConfirm =
-    ctx.readOnly === false && !ctx.approvals.isAllowed(file.path) && ctx.changedFiles.size >= ctx.confirmAfterFiles;
+    !guarded &&
+    ctx.readOnly === false &&
+    !ctx.approvals.isAllowed(file.path) &&
+    ctx.changedFiles.size >= ctx.confirmAfterFiles;
   if (mustConfirm) {
     const accepted = await ctx.confirm({
       tool: "patch_file",
@@ -481,6 +566,7 @@ async function patchFile(ctx: ToolContext, args: Record<string, unknown>): Promi
   }
 
   let applied = false;
+  let written = "";
   await ctx.app.vault.process(file, (data) => {
     const norm = data.replace(/\r\n/g, "\n");
     // 并发保护：读到这里时内容可能已经变了，不满足唯一性就原样返回
@@ -488,12 +574,15 @@ async function patchFile(ctx: ToolContext, args: Record<string, unknown>): Promi
     if (!again || again.ranges.length !== 1) return data;
     const r = again.ranges[0];
     applied = true;
-    return norm.slice(0, r.start) + newText + norm.slice(r.end);
+    written = norm.slice(0, r.start) + newText + norm.slice(r.end);
+    return written;
   });
   if (!applied) {
     throw new PathError(`文件在读取后已被修改，本次替换未生效（${file.path}）。请重新 read_file 后再试。`);
   }
 
+  // 成功改写过也算「看过」这份新内容：同一 run 里接着写整篇不用再读一遍
+  markObserved(ctx, file.path, written);
   ctx.changedFiles.add(file.path);
   // WP3：改前/改后文本本来就在手里，顺手留给「撤销本轮」。
   // 超上限不设（见 undo.ts 头注释）——宁可不可撤销，也不能拿截断文本还原。
@@ -512,11 +601,11 @@ async function createNote(ctx: ToolContext, args: Record<string, unknown>): Prom
   const path = toVaultPath(args.path);
   const content = typeof args.content === "string" ? args.content : "";
   const overwrite = args.overwrite === true;
+  const allowShrink = args.allowShrink === true;
 
   if (ctx.readOnly) return err("当前处于只读/隐私模式，禁止创建笔记。");
   const invalidCreate = structuredFileError(path, content);
   if (invalidCreate) return err(invalidCreate);
-  await enforceGuard(ctx, path, "create_note", "", content.slice(0, 4000));
 
   const existing = ctx.app.vault.getAbstractFileByPath(path);
   if (existing) {
@@ -524,18 +613,24 @@ async function createNote(ctx: ToolContext, args: Record<string, unknown>): Prom
       return err(`笔记已存在：${path}。若需修改请用 patch_file；若确实要覆盖请传 overwrite=true。`);
     }
     if (!(existing instanceof TFile)) return err(`目标是一个文件夹：${path}`);
-    const accepted = ctx.approvals.isAllowed(path) || await ctx.confirm({
-      tool: "create_note",
-      path,
-      summary: `覆盖已有笔记（${path}）`,
-      before: (await ctx.app.vault.cachedRead(existing)).slice(0, 4000),
-      after: content.slice(0, 4000),
-    });
-    if (!accepted) return err(`用户拒绝对 ${path} 的覆盖。`);
-    ctx.approvals.allow(path);
-    // 覆盖前留一份原文：撤销本轮时能逐字节还原（write 类）
+    // 覆盖已有笔记 = 整篇覆盖：先过「读过 / 没过期 / 没缩水」三闸，再请用户确认
     const before = await ctx.app.vault.cachedRead(existing);
+    await assertWholeWriteSafe(ctx, path, before, content, allowShrink);
+
+    const guarded = await enforceGuard(ctx, path, "create_note", before.slice(0, 4000), content.slice(0, 4000));
+    // 整篇覆盖永远单独确认，不继承目录级批准：用户上次批准的是另一篇的 diff，不是这一篇的整篇重写
+    if (!guarded) {
+      const accepted = await ctx.confirm({
+        tool: "create_note",
+        path,
+        summary: `覆盖已有笔记（${path}）`,
+        before: before.slice(0, 4000),
+        after: content.slice(0, 4000),
+      });
+      if (!accepted) return err(`用户拒绝对 ${path} 的覆盖。`);
+    }
     await ctx.app.vault.modify(existing, content);
+    markObserved(ctx, path, content);
     ctx.changedFiles.add(path);
     if (before.length <= UNDO_TEXT_CAP && content.length <= UNDO_TEXT_CAP) {
       ctx.pendingUndo = { kind: "write", before, after: content };
@@ -543,12 +638,15 @@ async function createNote(ctx: ToolContext, args: Record<string, unknown>): Prom
     return ok({ path, created: false, overwritten: true });
   }
 
+  await enforceGuard(ctx, path, "create_note", "", content.slice(0, 4000));
+
   const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
   if (dir && !ctx.app.vault.getAbstractFileByPath(dir)) {
     await ctx.app.vault.createFolder(normalizePath(dir));
   }
 
   await ctx.app.vault.create(path, content);
+  markObserved(ctx, path, content);
   ctx.changedFiles.add(path);
   // 新建的撤销 = 内容一致时移入回收站（undo.ts）；同样受留存上限约束
   if (content.length <= UNDO_TEXT_CAP) {
@@ -564,22 +662,27 @@ async function writeFile(ctx: ToolContext, args: Record<string, unknown>): Promi
   assertWritable(file.path);
 
   const content = typeof args.content === "string" ? args.content : "";
+  const allowShrink = args.allowShrink === true;
   const invalidWrite = structuredFileError(file.path, content);
   if (invalidWrite) return err(invalidWrite);
   const before = await ctx.app.vault.cachedRead(file);
-  await enforceGuard(ctx, file.path, "write_file", before.slice(0, 4000), content.slice(0, 4000));
+  await assertWholeWriteSafe(ctx, file.path, before, content, allowShrink);
 
-  const accepted = ctx.approvals.isAllowed(file.path) || await ctx.confirm({
-    tool: "write_file",
-    path: file.path,
-    summary: `整篇覆盖（${file.path}）`,
-    before,
-    after: content,
-  });
-  if (!accepted) return err(`用户拒绝了对 ${file.path} 的整体覆盖。`);
-  ctx.approvals.allow(file.path);
+  const guarded = await enforceGuard(ctx, file.path, "write_file", before.slice(0, 4000), content.slice(0, 4000));
+  // 整篇覆盖永远单独确认，不继承目录级批准（理由同上：目录批准来自 patch_file 的局部改动）
+  if (!guarded) {
+    const accepted = await ctx.confirm({
+      tool: "write_file",
+      path: file.path,
+      summary: `整篇覆盖（${file.path}）`,
+      before,
+      after: content,
+    });
+    if (!accepted) return err(`用户拒绝了对 ${file.path} 的整体覆盖。`);
+  }
 
   await ctx.app.vault.modify(file, content);
+  markObserved(ctx, file.path, content);
   ctx.changedFiles.add(file.path);
   // WP3：整篇覆盖的改前/改后都完整在手里，留存给「撤销本轮」
   if (before.length <= UNDO_TEXT_CAP && content.length <= UNDO_TEXT_CAP) {
@@ -737,13 +840,18 @@ reg({
 reg({
   spec: {
     name: "create_note",
-    description: "新建一篇笔记（自动创建父目录）。目标已存在时默认失败，避免误覆盖。",
+    description:
+      "新建一篇笔记（自动创建父目录）。目标已存在时默认失败，避免误覆盖；overwrite=true 整篇覆盖前必须先 read_file（本次任务里读过、内容没变），否则会被拒绝。",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "相对 Vault 的路径，需含 .md" },
         content: { type: "string", description: "笔记内容" },
         overwrite: { type: "boolean", description: "已存在时是否覆盖，默认 false" },
+        allowShrink: {
+          type: "boolean",
+          description: "确认要把文件大幅精简（新内容不足原文 40%）时才传 true，否则会被当成截断拒绝",
+        },
       },
       required: ["path", "content"],
       additionalProperties: false,
@@ -756,12 +864,16 @@ reg({
   spec: {
     name: "write_file",
     description:
-      "整篇覆盖一篇已存在的笔记。高危：会丢失原文，必须慎用。仅在内容需要完全重写时使用，且需用户确认。",
+      "整篇覆盖一篇已存在的笔记。高危：会丢失原文，必须慎用。前置条件：本次任务里必须先 read_file 读过它，且读过之后文件没被改过；否则会被拒绝。新内容不足原文 40% 时会被当成截断拒绝，确认要精简就传 allowShrink=true。",
     parameters: {
       type: "object",
       properties: {
         path: { type: "string", description: "相对 Vault 的路径" },
         content: { type: "string", description: "新的完整内容" },
+        allowShrink: {
+          type: "boolean",
+          description: "确认要把文件大幅精简（新内容不足原文 40%）时才传 true",
+        },
       },
       required: ["path", "content"],
       additionalProperties: false,
@@ -1286,6 +1398,12 @@ async function moveNote(ctx: ToolContext, args: Record<string, unknown>): Promis
     return err(`移动失败：${e instanceof Error ? e.message : String(e)}`);
   }
   ctx.changedFiles.add(to);
+  // 读过的那份内容跟着改名走：移动后整篇写新路径不必再读一遍
+  const movedSeen = observedOf(ctx).get(from);
+  if (movedSeen) {
+    observedOf(ctx).delete(from);
+    observedOf(ctx).set(to, movedSeen);
+  }
   return ok({ moved: true, from, to, links: "已由 Obsidian 自动更新指向这篇笔记的双链" });
 }
 

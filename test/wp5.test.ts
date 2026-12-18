@@ -277,16 +277,20 @@ test("write_file：.canvas 写坏 JSON 拒绝；.base 同样受保护", async ()
     "画布.canvas": '{"nodes":[],"edges":[]}',
     "表格.base": '{"view":"table"}',
   });
-  const badCanvas = await run(makeCtx(app), "write_file", { path: "画布.canvas", content: "broken" });
+  const ctx = makeCtx(app);
+  const badCanvas = await run(ctx, "write_file", { path: "画布.canvas", content: "broken" });
   assert.equal(badCanvas.ok, false);
   assert.ok(String(badCanvas.error).includes("画板"), badCanvas.error);
   assert.equal(app.vault.rawContent("画布.canvas"), '{"nodes":[],"edges":[]}', "原文件不许被写坏");
 
-  const badBase = await run(makeCtx(app), "write_file", { path: "表格.base", content: "broken" });
+  const badBase = await run(ctx, "write_file", { path: "表格.base", content: "broken" });
   assert.equal(badBase.ok, false);
   assert.ok(String(badBase.error).includes(".base"), `.base 的报错要指明扩展名：${badBase.error}`);
 
-  const good = await run(makeCtx(app), "write_file", {
+  // 整篇覆盖前必须先读过（写前硬闸）
+  const read = await run(ctx, "read_file", { path: "画布.canvas" });
+  assert.equal(read.ok, true, read.error);
+  const good = await run(ctx, "write_file", {
     path: "画布.canvas",
     content: '{"nodes":[{"id":"n1"}],"edges":[]}',
   });

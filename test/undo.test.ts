@@ -176,7 +176,8 @@ test("撤销：write_file 整篇覆盖后能还原改前全文", async () => {
   const before = "# 原稿\n\n第一版内容，很长。\n";
   const { app, state } = await driveRun(
     { "笔记/稿子.md": before },
-    [tc("w", "write_file", { path: "笔记/稿子.md", content: "# 重写\n\n全新的内容。\n" })],
+    // 整篇覆盖前必须先读（写前硬闸）：真实流程里模型也是先 read_file 再 write_file
+    [tc("r", "read_file", { path: "笔记/稿子.md" }), tc("w", "write_file", { path: "笔记/稿子.md", content: "# 重写\n\n全新的内容。\n" })],
   );
   assert.equal(app.vault.rawContent("笔记/稿子.md"), "# 重写\n\n全新的内容。\n");
   const report = await undoRun(app as never, state, LOG);
@@ -187,7 +188,7 @@ test("撤销：write_file 整篇覆盖后能还原改前全文", async () => {
 test("撤销：write_file 覆盖后又被外部改过 → 跳过并说明", async () => {
   const { app, state } = await driveRun(
     { "笔记/稿子.md": "原稿。" },
-    [tc("w", "write_file", { path: "笔记/稿子.md", content: "覆盖稿。" })],
+    [tc("r", "read_file", { path: "笔记/稿子.md" }), tc("w", "write_file", { path: "笔记/稿子.md", content: "覆盖稿。" })],
   );
   await (app.vault.adapter as { write(p: string, c: string): Promise<void> }).write("笔记/稿子.md", "用户手改版。");
   const report = await undoRun(app as never, state, LOG);
@@ -203,7 +204,10 @@ test("撤销：create_note overwrite=true 覆盖后还原被覆盖的原文", as
   const original = "这是用户的原稿，一个字都不能丢。\n";
   const { app, state } = await driveRun(
     { "笔记/旧文.md": original },
-    [tc("o", "create_note", { path: "笔记/旧文.md", content: "直接盖掉。", overwrite: true })],
+    [
+      tc("r", "read_file", { path: "笔记/旧文.md" }),
+      tc("o", "create_note", { path: "笔记/旧文.md", content: "直接盖掉。", overwrite: true }),
+    ],
   );
   assert.equal(app.vault.rawContent("笔记/旧文.md"), "直接盖掉。");
   const report = await undoRun(app as never, state, LOG);

@@ -692,6 +692,8 @@ export class AgentLoop {
       readOnly: this.isReadOnly(),
       runId: state.runId,
       approvals: this.deps.approvals,
+      // 整篇写前的「读过没有」记录：按 run 新建，续跑/重启后要重新 read_file
+      observed: new Map<string, string>(),
       skills: this.skills,
       // WP4：破坏性操作配额按 run 记——这里是每个 run 的新起点
       destructivePaths: [],
