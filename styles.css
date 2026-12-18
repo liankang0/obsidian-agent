@@ -139,6 +139,58 @@
   line-height: 1.6;
 }
 
+/* 顶部「设置」按钮靠右 */
+.oa-head__btn--end {
+  margin-left: auto;
+}
+
+/* 未配置 API Key 时的配置引导卡 */
+.oa-setup {
+  padding: 10px 12px;
+  border: 1px solid var(--background-modifier-border);
+  border-left: 3px solid var(--interactive-accent);
+  border-radius: 8px;
+  background: var(--background-secondary);
+  font-size: 0.82em;
+  line-height: 1.55;
+}
+
+.oa-setup.is-hidden {
+  display: none;
+}
+
+.oa-setup__title {
+  font-weight: 600;
+  font-size: 1.05em;
+  margin-bottom: 2px;
+}
+
+/* 探活失败的具体原因（连不上 / 401 / 模型名不存在等）；未配置时是普通提示，不上红 */
+.oa-setup__reason {
+  margin: 2px 0 4px;
+  word-break: break-word;
+}
+
+.oa-setup__reason.is-error {
+  color: var(--text-error);
+}
+
+/* 三项要填什么：紧凑三行，不缩进、不换行占位，窄侧栏里也不显得臃肿 */
+.oa-setup__fields {
+  margin: 4px 0 8px;
+  color: var(--text-muted);
+}
+
+.oa-setup__fields > div {
+  margin: 1px 0;
+  word-break: break-word;
+}
+
+.oa-setup__btn {
+  width: 100%;
+  font-size: 0.95em;
+}
+
 /* 「继续执行」条：只在有未完成任务时出现 */
 .oa-resume:not(:empty) {
   padding: 4px 0;

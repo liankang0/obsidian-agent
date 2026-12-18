@@ -370,6 +370,57 @@ export default class ObsidianAgentPlugin extends Plugin {
     await workspace.revealLeaf(leaf);
   }
 
+  /** 是否已配置 API Key：面板据此决定要不要显示配置引导卡 */
+  hasApiKey(): boolean {
+    return this.apiKey.trim().length > 0;
+  }
+
+  /**
+   * 面板探活：发一次最小请求，带短超时。
+   * 不用 agentConfig 的 90 秒超时——真连不上时不能让引导卡干等一分半才出现。
+   */
+  async checkConnection(timeoutMs = 15_000): Promise<{ ok: boolean; error?: string }> {
+    if (!this.apiKey.trim()) return { ok: false, error: "还没有填写 API Key。" };
+    const probe = new Provider(() => ({ ...this.agentConfig(), requestTimeoutMs: timeoutMs }));
+    try {
+      await probe.testConnection();
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** 设置页关闭时通知面板重新探活：改了地址 / Key / 模型后不用重开面板 */
+  notifySettingsClosed(): void {
+    this.chatView?.recheckConnection(true);
+  }
+
+  /**
+   * 打开本插件的设置页并定位到 Local Harness 标签。
+   * app.setting 是 Obsidian 内部 API（公开类型里没有），拿不到时退回内置命令。
+   */
+  openSettings(): void {
+    const app = this.app as unknown as {
+      setting?: { open?: () => void; openTabById?: (id: string) => void };
+      commands?: { executeCommandById?: (id: string) => boolean };
+    };
+    try {
+      if (app.setting?.open) {
+        app.setting.open();
+        app.setting.openTabById?.(this.manifest.id);
+        return;
+      }
+      app.commands?.executeCommandById?.("app:open-settings");
+    } catch (e) {
+      this.logger?.warn(`打开设置失败：${e instanceof Error ? e.message : String(e)}`);
+      try {
+        app.commands?.executeCommandById?.("app:open-settings");
+      } catch {
+        /* 忽略 */
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // 配置
   // ---------------------------------------------------------------------------
@@ -469,6 +520,11 @@ class AgentSettingTab extends PluginSettingTab {
     private readonly plugin: ObsidianAgentPlugin
   ) {
     super(app, plugin);
+  }
+
+  /** 关闭设置页后让面板重新探活一次（1.12 命令式与 1.13 声明式设置都会走到） */
+  hide(): void {
+    this.plugin.notifySettingsClosed();
   }
 
   /**

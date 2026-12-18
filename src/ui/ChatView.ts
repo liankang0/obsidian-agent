@@ -45,6 +45,13 @@ export async function copyText(text: string): Promise<boolean> {
 
 export class ChatView extends ItemView {
   private logEl!: HTMLElement;
+  /** 探活失败（未配置 / 连不上 / Key 或模型不对）时才出现的引导卡 */
+  private setupEl!: HTMLElement;
+  private setupTitleEl!: HTMLElement;
+  private setupReasonEl!: HTMLElement;
+  /** 探活序号：设置连续变化时只认最后一次结果 */
+  private connSeq = 0;
+  private connPending = false;
   private statusEl!: HTMLElement;
   /** 实时 token 消耗（Mb = 百万 token） */
   private usageEl!: HTMLElement;
@@ -100,9 +107,25 @@ export class ChatView extends ItemView {
     histBtn.addEventListener("click", () => this.openSessionList());
     const newBtn = head.createEl("button", { cls: "oa-head__btn", text: "新对话" });
     newBtn.addEventListener("click", () => void this.switchTo(""));
+    const setBtn = head.createEl("button", { cls: "oa-head__btn oa-head__btn--end", text: "设置" });
+    setBtn.addEventListener("click", () => this.plugin.openSettings());
+
+    // 配置引导：先探活，连得上就始终藏着；探活失败才出现（文案里写明原因）
+    this.setupEl = root.createDiv({ cls: "oa-setup is-hidden" });
+    this.setupTitleEl = this.setupEl.createDiv({ cls: "oa-setup__title", text: "模型连接失败，请检查配置" });
+    this.setupReasonEl = this.setupEl.createDiv({ cls: "oa-setup__reason" });
+    const fields = this.setupEl.createDiv({ cls: "oa-setup__fields" });
+    fields.createDiv({ text: "API Base URL：如 https://api.deepseek.com" });
+    fields.createDiv({ text: "API Key：服务商控制台申请的密钥" });
+    fields.createDiv({ text: "模型名：需支持工具调用，如 deepseek-chat" });
+    const setupBtn = this.setupEl.createEl("button", {
+      cls: "mod-cta oa-setup__btn",
+      text: "打开设置填写",
+    });
+    setupBtn.addEventListener("click", () => this.plugin.openSettings());
 
     this.logEl = root.createDiv({ cls: "oa-chat__log" });
-    this.statusEl = root.createDiv({ cls: "oa-status", text: "就绪" });
+    this.statusEl = root.createDiv({ cls: "oa-status", text: "正在检测模型连接…" });
     // 实时 token 消耗，独立一行右对齐，不挤状态文字
     this.usageEl = root.createDiv({ cls: "oa-usage", text: "0 Mb" });
     // 「继续执行」只在打开的会话确有未跑完的存档时出现
@@ -139,10 +162,52 @@ export class ChatView extends ItemView {
     clearBtn.addEventListener("click", () => void this.clearAll());
 
     this.plugin.registerChatView(this);
+    // 打开面板先探活：通了什么都不显示，不通才把引导卡亮出来
+    void this.recheckConnection(true);
   }
 
   async onClose(): Promise<void> {
     this.plugin.registerChatView(null);
+  }
+
+  /**
+   * 探活：打开面板、设置页关闭时各跑一次。
+   * 通过 → 引导卡隐藏；失败（没 Key / 连不上 / 地址或模型名不对）→ 显示引导卡并写明原因。
+   */
+  async recheckConnection(force = false): Promise<void> {
+    if (this.connPending && !force) return;
+    const seq = ++this.connSeq;
+    this.connPending = false;
+    this.setupEl.addClass("is-hidden");
+
+    if (!this.plugin.hasApiKey()) {
+      this.showSetup("还差一步：填写 API Key", "点下面按钮打开设置，填好三项后即可开始对话。", false);
+      if (!this.plugin.isRunning()) this.setStatus("未配置 API Key");
+      return;
+    }
+
+    this.connPending = true;
+    if (!this.plugin.isRunning()) this.setStatus("正在检测模型连接…");
+    const res = await this.plugin.checkConnection();
+    if (seq !== this.connSeq) return;
+    this.connPending = false;
+
+    if (res.ok) {
+      this.setupEl.addClass("is-hidden");
+      if (!this.plugin.isRunning() && (this.statusEl.textContent ?? "") === "正在检测模型连接…") {
+        this.setStatus("就绪");
+      }
+      return;
+    }
+    this.showSetup("模型连接失败，请检查配置", res.error || "连接失败（未知原因）", true);
+    if (!this.plugin.isRunning()) this.setStatus("模型连接失败");
+  }
+
+  private showSetup(title: string, reason: string, isError: boolean): void {
+    this.setupTitleEl.setText(title);
+    this.setupReasonEl.setText(reason);
+    this.setupReasonEl.toggleClass("is-error", isError);
+    this.setupEl.removeClass("is-hidden");
   }
 
   // ---------------------------------------------------------------------------
@@ -150,6 +215,12 @@ export class ChatView extends ItemView {
   private async submit(): Promise<void> {
     const text = this.inputEl.value.trim();
     if (!text) return;
+    if (!this.plugin.hasApiKey()) {
+      // 保留输入框里的草稿，别让用户填完 Key 回来还要重打一遍
+      void this.recheckConnection(true);
+      this.setStatus("请先点「设置」填写 API Key");
+      return;
+    }
     // 运行中不回清输入框：回车更容易误触，草稿丢了比提示晚一步更糟
     if (this.plugin.isRunning()) {
       this.setStatus("已有任务在运行，请先中止。");
@@ -162,6 +233,11 @@ export class ChatView extends ItemView {
   /** 真正的发送路径。选项卡片点一下就走到这里，等于替用户打了那句话。 */
   private async sendText(text: string): Promise<void> {
     if (!text) return;
+    if (!this.plugin.hasApiKey()) {
+      void this.recheckConnection(true);
+      this.setStatus("请先点「设置」填写 API Key");
+      return;
+    }
     if (this.plugin.isRunning()) {
       this.setStatus("已有任务在运行，请先中止。");
       return;
