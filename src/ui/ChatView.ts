@@ -1,6 +1,7 @@
-import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
+import { ItemView, Notice, Platform, WorkspaceLeaf } from "obsidian";
 import { formatUsage } from "../util/format";
 import { later, cancel } from "../util/timers";
+import { isSendKey } from "../util/keys";
 import { SessionModal } from "./SessionModal";
 import { changeSummary, groupChanges } from "../agent/changes";
 import type { HistoryTurn, LoopEvent, PendingQuestion, RunState } from "../agent/types";
@@ -124,12 +125,11 @@ export class ChatView extends ItemView {
     this.sendBtn = actions.createEl("button", { text: "发送", cls: "mod-cta" });
     this.sendBtn.addEventListener("click", () => void this.submit());
 
-    // 桌面端 Cmd/Ctrl+Enter 发送；手机上靠按钮
+    // 桌面端：Enter 发送，Shift+Enter 换行；输入法组词中不触发。手机上单按回车仍是换行。
     this.inputEl.addEventListener("keydown", (evt) => {
-      if ((evt.metaKey || evt.ctrlKey) && evt.key === "Enter") {
-        evt.preventDefault();
-        void this.submit();
-      }
+      if (!isSendKey(evt, Platform.isMobile)) return;
+      evt.preventDefault();
+      void this.submit();
     });
 
     // 打开面板时把落盘的历史渲染回来：不然重启一次对话就一片空白
@@ -150,6 +150,11 @@ export class ChatView extends ItemView {
   private async submit(): Promise<void> {
     const text = this.inputEl.value.trim();
     if (!text) return;
+    // 运行中不回清输入框：回车更容易误触，草稿丢了比提示晚一步更糟
+    if (this.plugin.isRunning()) {
+      this.setStatus("已有任务在运行，请先中止。");
+      return;
+    }
     this.inputEl.value = "";
     await this.sendText(text);
   }

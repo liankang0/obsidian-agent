@@ -4,6 +4,17 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.3] — 2026-12-18
+
+### 新增
+
+- 桌面端输入框支持 **Enter 发送**、**Shift+Enter 换行**；手机端单按回车仍是换行，发送主要靠按钮。中文输入法组词时（`isComposing`）按回车不会把半句话发出去。判定逻辑在 `src/util/keys.ts`，附 4 项单测（`test/keys.test.ts`）。
+- 运行中提交不再清空输入框：回车比点按钮更容易误触，草稿丢了比晚一步提示更糟。
+
+### 其他
+
+- release 流程新增构建来源证明（`actions/attest-build-provenance@v2`，对 `main.js` / `manifest.json` / `styles.css` 签名），随本次发版生效。
+
 ## [0.4.2] — 2026-12-16
 
 ### 修复（审核 Warning 清零）
