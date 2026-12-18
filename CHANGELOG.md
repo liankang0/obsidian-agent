@@ -4,6 +4,18 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.5] — 2026-12-18
+
+### 修复（手机旧版 Obsidian 装不上：No appropriate version found）
+
+- `minAppVersion` 从 1.13.0 降到 **1.12.7**：原先 `manifest.minAppVersion` 与 `versions.json` 所有条目都写 1.13.0，Android 上停在 1.12.7 的用户在社区插件页能搜到，但点安装会报 `No appropriate version found`。设置页在 0.4.1 之后只实现了 1.13+ 的声明式 API，这是当时抬高版本要求的唯一原因。
+- 设置页补回命令式 `display()` 回退：旧版（< 1.13.0）只认这个入口；1.13+ 只要 `getSettingDefinitions()` 返回非空就不会调用 `display()`，两者不会重复渲染，读写的是同一份 `settings`。控件与声明式版一致（模型 / 行为 / AI 工作区 / 关于 4 组）。
+
+### 验证
+
+- 桌面 1.15.1 实跑：声明式设置页仍为 4 组 12 个控件，未被 `display()` 影响。
+- 单元测试 354 项通过；lint 0 error（保留 `execCommand` 1 条 Recommendation）。
+
 ## [0.4.4] — 2026-12-18
 
 ### 新增（写保护，借鉴 Agnes Harness 的工具层硬闸）
