@@ -4,6 +4,13 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.6] — 2026-12-18
+
+### 修复（0.4.5 审核报 Error：用了高于 minAppVersion 的 API）
+
+- `setControlValue` 里对 `this.update()` 的调用改为鸭子类型的可选调用。`SettingTab#update()` 是 1.13.0 才新增的 API；0.4.5 把 `minAppVersion` 降到 1.12.7 后，Obsidian 的 `obsidianmd/no-unsupported-api` 规则报 `Uses Obsidian APIs newer than the declared minAppVersion`（Error）。运行时 `setControlValue` 只在 1.13+ 声明式渲染里被调用，旧版 1.12.7 走 `display()`，不依赖 `update()`。
+- 其余与 0.4.5 一致：`minAppVersion` 降到 1.12.7 + 设置页补 `display()` 回退，旧版手机可安装。
+
 ## [0.4.5] — 2026-12-18
 
 ### 修复（手机旧版 Obsidian 装不上：No appropriate version found）

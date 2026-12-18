@@ -667,8 +667,12 @@ class AgentSettingTab extends PluginSettingTab {
         return;
     }
     await this.plugin.saveSettings();
-    // 工作区状态行的文案由目录输入推导，改完要重算
-    if (key === "aiDir" || key === "skillDirs") this.update();
+    // 工作区状态行的文案由目录输入推导，改完要重算。
+    // update() 是 1.13+ 的声明式 API；setControlValue 本来就只在 1.13+ 被调用，
+    // 这里走鸭子类型的可选调用，避免在声明 minAppVersion=1.12.7 后被判成用了更高版本的 API
+    if (key === "aiDir" || key === "skillDirs") {
+      (this as unknown as { update?: () => void }).update?.();
+    }
   }
 
   /**
