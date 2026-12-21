@@ -392,7 +392,7 @@ export default class ObsidianAgentPlugin extends Plugin {
 
   /** 设置页关闭时通知面板重新探活：改了地址 / Key / 模型后不用重开面板 */
   notifySettingsClosed(): void {
-    this.chatView?.recheckConnection(true);
+    void this.chatView?.recheckConnection(true);
   }
 
   /**

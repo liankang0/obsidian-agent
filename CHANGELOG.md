@@ -4,6 +4,12 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.9] — 2026-12-19
+
+### 修复（消除 0.4.8 审核 Warning）
+
+- `notifySettingsClosed` 里调用 `recheckConnection(true)` 返回的 Promise 未标记忽略，审核报 `Promises must be awaited…`（Warning）。补上 `void`，行为不变。
+
 ## [0.4.8] — 2026-12-18
 
 ### 新增（面板设置入口与连接探活引导）
