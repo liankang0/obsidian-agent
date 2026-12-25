@@ -62,10 +62,6 @@ export class ChatView extends ItemView {
   private lastScrollAt = 0;
   /** 等用户回话时的选项卡片（点选即发送，省掉手机上打中文） */
   private askEl: HTMLElement | null = null;
-  /** 当前会话关联的未完成 runId（有值才显示「继续执行」） */
-  private resumableRunId: string | null = null;
-  /** 最近一次跑完的 run 状态：撤销按钮的工作对象（WP3） */
-  private lastRunState: RunState | null = null;
   /** 面板里当前唯一的「撤销本轮」按钮：新卡片出现时把旧卡片的撤掉 */
   private undoBtn: HTMLButtonElement | null = null;
   private inputEl!: HTMLTextAreaElement;
@@ -316,7 +312,6 @@ export class ChatView extends ItemView {
         // 用独立样式：这行是运行汇总，不是模型说的话。
         // 之前和 assistant 共用样式，导致它被当成「上一轮的回答」混进对话历史。
         this.appendSummary(`— 运行结束，共 ${e.state.step} 步，修改 ${uniqueFiles(e.state)} 个文件`);
-        this.lastRunState = e.state;
         this.appendChangesCard(e.state);
         this.setUsage(e.state.usage.promptTokens, e.state.usage.completionTokens);
         break;
@@ -718,7 +713,6 @@ export class ChatView extends ItemView {
     this.setUsage(0, 0);
     this.hideResume();
     // 换了会话，旧 run 的撤销入口必须跟着失效（按钮引用也清掉）
-    this.lastRunState = null;
     this.undoBtn = null;
 
     if (!id) {
@@ -739,12 +733,10 @@ export class ChatView extends ItemView {
   /** 打开的会话若挂着未完成的存档，显示「继续执行」 */
   async refreshResume(runId?: string): Promise<void> {
     this.resumeEl.empty();
-    this.resumableRunId = null;
     if (!runId) return;
     const resumable = await this.plugin.listResumable();
     if (!resumable.some((s) => s.runId === runId)) return;
 
-    this.resumableRunId = runId;
     const btn = this.resumeEl.createEl("button", { cls: "mod-cta", text: "继续执行上次未完成的任务" });
     btn.addEventListener("click", () => {
       btn.disabled = true;
@@ -758,7 +750,6 @@ export class ChatView extends ItemView {
   }
 
   private hideResume(): void {
-    this.resumableRunId = null;
     this.resumeEl?.empty();
   }
 
@@ -780,7 +771,6 @@ export class ChatView extends ItemView {
     this.history = [];
     this.logEl.empty();
     this.hideResume();
-    this.lastRunState = null;
     this.undoBtn = null;
     await this.plugin.chatHistory.clear();
     this.setStatus("对话已清空");

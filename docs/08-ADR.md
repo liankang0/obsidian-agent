@@ -182,3 +182,78 @@
 - 老用户零配置不变：库里有 `AI/` 即自动探测命中，路径与今天完全一致
 
 **替代方案**：各模块各自读设置（路径散落 N 处，否决）；未启用时也创建 `AI/` 目录「开箱即用」（违背上架要求，否决）；单独的「启用记忆功能」开关（目录探测已隐含开关，多一个设置项是噪音，否决）。
+
+---
+
+## ADR-013 整篇覆盖三道闸，审批边界收紧（0.4.4）
+
+**背景**：`write_file` 与 `create_note(overwrite=true)` 在只靠确认弹窗的情况下，仍可能被模型「凭印象整篇重写」：读都没读就写、读完被用户改过又写、或者输出被截断后写了半篇。0.4.0 的目录级审批记忆也可能让「整篇覆盖」在一次确认后连带放行同目录的其他写入。
+
+**决策**：
+- 整篇覆盖前过三道硬闸（`assertWholeWriteSafe`）：① 本轮任务必须完整 `read_file` 过该文件（分段/截断不算）；② 读后内容指纹（长度 + FNV-1a，换行归一化）变化 → 拒绝并要求重读；③ 新内容不足原文 40%（原文 ≥400 字符）→ 视为疑似截断，需显式 `allowShrink=true`。空文件不拦。
+- 成功 `patch_file` / `write_file` / `create_note` 后把新内容也记为「看过」；`move_note` 后记录跟着改名走。
+- 审批记忆只服务 `patch_file` 的局部修改：整篇覆盖永远逐次单独确认，不继承目录级批准也不写入目录记忆；受保护文件那次确认不叠加目录层确认，也不写入目录记忆。
+
+**后果**：
+- 新增 `test/write-gates.test.ts`（13 项），4 项既有用例改为先读后写
+- 模型多一步 `read_file` 的成本，换来整篇重写事故的消除
+- 「目录批准」的语义变窄：只代表「这个目录里的局部替换不用每次问」
+
+**替代方案**：只靠提示词要求「先读再改」（模型会忘，否决）；保留快照做回滚（手机存储与 IO 成本高，且已被撤销逆向回放取代，否决）。
+
+---
+
+## ADR-014 每步固定 token 开销瘦身，并钉住上限（0.4.7）
+
+**背景**：按真机查生日志核算，一个 3 步任务的 token 中固定部分（system prompt、19 个工具 schema、记忆块）占约 87%——每次模型调用都要重发一遍。同时发现 `ChatView` 先把本轮用户消息 push 进 history，`loop.start` 又追加一次 `userText`，同一句话在 messages 里出现两遍；另发现数据目录被拼成 `.obsidian/.obsidian/plugins/...` 的迁移 bug。
+
+**决策**：
+- `loop.start` 剥掉 history 末尾与 `userText` 相同的条目，避免重复。
+- 压缩固定提示：15 条工作原则逐条精简措辞（规则不减、测试钉住的措辞保留）；工具描述更短、参数与行为不变；记忆块每条 220→140 字、最近一条 600→380 字。实测固定部分约少 16% 字符（约 0.9k token / 步）。
+- 新增 `test/prompt-budget.test.ts`：system ≤2000、tools ≤6200、记忆块 ≤1100 字符，防止以后无声涨回去。
+- 启动时把旧嵌套目录里的 `chat-history.json` / `state` / `logs` / `spill` 迁移到正确目录：只搬目标不存在的文件，不覆盖新数据，失败不删旧文件。
+
+**后果**：
+- 固定开销成为受测试保护的预算；后续新增工具或原则必须在这个预算内腾挪
+- 迁移逻辑有单测；老用户数据不丢
+
+**替代方案**：不压缩，靠长上下文硬扛（成本高且每步更慢，否决）；用模型自动摘要固定提示（每次结果不稳定，否决）。
+
+---
+
+## ADR-015 面板连接探活：连接失败才显示配置引导（0.4.8 / 0.4.9）
+
+**背景**：0.4.8 之前引导卡只在「没有 API Key」时出现，但用户更常见的问题是地址写错、模型名不对、网络连不上——这些情况下卡片不出现，用户只看到任务失败。最初的做法是打开面板就检查 Key 存在与否，被否决为「不合理」：应该先检测连接，检测不通过或连不上才出现，连通后就不出现。
+
+**决策**：
+- 打开面板触发 `ChatView.recheckConnection(true)`：没 Key 直接显示「还差一步：填写 API Key」；有 Key 发一次最小请求（`Provider.testConnection()`，15 s 短超时，不占用 90 s 的业务超时）；成功隐藏卡片并显示「就绪」，失败显示红色原因（超时、401、模型名不对等）。
+- 关闭设置页（`AgentSettingTab.hide()`）经 `notifySettingsClosed()` 让面板复检；改完配置不用重开面板。
+- 顶部「设置」按钮通过 `openSettings()` 打开本插件设置页（内部 API `app.setting.openTabById`，失败退回 `app:open-settings` 命令）。
+- 未配置时点发送保留输入框草稿、不写历史；`recheckConnection` 用递增序号只认最后一次结果，避免连续改配置时旧结果覆盖新结果。
+- 0.4.9 给 `notifySettingsClosed` 里的异步调用补 `void`，消除社区审核的「Promise 未忽略」Warning。
+
+**后果**：
+- 每打开一次面板多一次最小请求（成本可忽略）；换来「配置不对立刻可见」
+- 引导卡文案只在失败时标红；连通状态下对用户完全不可见
+- `AgentSettingTab.hide()` 在 1.12 与 1.13+ 两套设置页生命周期里都会调用
+
+**替代方案**：缺 Key 才提示（漏掉地址/模型/网络错误，否决）；每次发送前都探活（正常任务多一次延迟，否决）。
+
+---
+
+## ADR-016 工程质量门禁：官方 lint 规则集 + 跨平台测试执行器
+
+**背景**：社区审核用的规则与本地手工跑 lint 的口径容易漂移；`package.json` 的测试脚本用 `/tmp/oa-test/*.test.mjs` 依赖 bash 展开 glob，在 Windows（cmd / PowerShell）下 `node --test` 收到字面量，跑出 0 tests 却退出码 0 —— 本地「测试全过」是假的。另外 `ChatView` 里遗留两个只写不读的私有字段（`resumableRunId`、`lastRunState`），`tsc --noUnusedLocals` 能发现但默认配置没开。
+
+**决策**：
+- 引入官方 `eslint-plugin-obsidianmd`（v0.6.0）作为 devDependency，配置 `eslint.config.mjs`，新增 `npm run lint` 并加入 `.github/workflows/ci.yml`。规则集与 Obsidian 社区目录自动审核一致；当前 0 error，仅保留 `execCommand` 1 条 warning（Android WebView 复制兜底，属 Recommendation）。
+- 新增 `scripts/test.mjs`：用 esbuild JS API 打包 `test/*.test.ts` 到 gitignore 的 `tmp/oa-test`，再显式把 `.mjs` 文件清单交给 `node --test`；`npm test` 改为调用它，Windows 与 Linux 行为一致（实测 360 项通过）。
+- 删除 `ChatView` 的两个未使用私有字段；不引入新的运行时依赖。
+- 评估但未采纳的工具/技能：`knip`（仅用于本次排查，未加入依赖，避免锁文件膨胀）、`repomix`（整仓打包辅助阅读，按需临时使用）、`obsidian-plugin-skill` / `obsidian-dev-skills`（作为核对清单参考，不把第三方 skill 目录放进仓库）。
+
+**后果**：
+- 本地与 CI 四道门禁对齐：`typecheck` → `lint` → `test` → `build`（+ 产物大小断言）
+- 审核口径的变化可以通过升级 eslint 插件同步感知
+- 不新增运行时依赖，`main.js` 体积不变
+
+**替代方案**：靠人肉对照 Obsidian 审核规则（易漂移，否决）；把第三方 lint 封装进仓库脚本但不加依赖（版本不可复现，否决）。

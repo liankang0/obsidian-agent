@@ -1,7 +1,7 @@
 name: CI
 
-# 推主干与所有 PR 都跑：与本地「三绿门禁」完全相同的步骤
-# （tsc → node:test → production 构建），外加产物大小断言。
+# 推主干与所有 PR 都跑：与本地「四绿门禁」完全相同的步骤
+# （tsc → eslint → node:test → production 构建），外加产物大小断言。
 on:
   push:
     branches: [master]
@@ -24,6 +24,9 @@ jobs:
 
       - name: 类型检查
         run: npm run typecheck
+
+      - name: 代码检查（Obsidian 官方规则集）
+        run: npm run lint
 
       - name: 测试
         run: npm test
