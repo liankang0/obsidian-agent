@@ -53,6 +53,20 @@ test("versions.json 与 manifest 一致（社区市场要求的映射）", () =>
   assert.equal(versions[manifest.version], manifest.minAppVersion, "minAppVersion 映射和 manifest 不一致");
 });
 
+test("versions.json 的版本 key 按 semver 数字倒序（0.4.10 排在 0.4.9 前面）", () => {
+  const p = resolve(process.cwd(), "versions.json");
+  if (!existsSync(p)) return;
+  const versions = JSON.parse(readFileSync(p, "utf8")) as Record<string, string>;
+  const keys = Object.keys(versions);
+  const parse = (v: string) => v.split(".").map(Number);
+  for (let i = 1; i < keys.length; i++) {
+    const a = parse(keys[i - 1]);
+    const b = parse(keys[i]);
+    const cmp = a[0] !== b[0] ? a[0] - b[0] : a[1] !== b[1] ? a[1] - b[1] : a[2] - b[2];
+    assert.ok(cmp > 0, `versions.json 顺序不对：${keys[i - 1]} 应排在 ${keys[i]} 前面`);
+  }
+});
+
 test("CHANGELOG.md 的最新条目就是当前版本", () => {
   const p = resolve(process.cwd(), "CHANGELOG.md");
   let md: string;

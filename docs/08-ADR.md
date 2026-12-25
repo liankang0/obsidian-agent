@@ -247,7 +247,7 @@
 
 **决策**：
 - 引入官方 `eslint-plugin-obsidianmd`（v0.6.0）作为 devDependency，配置 `eslint.config.mjs`，新增 `npm run lint` 并加入 `.github/workflows/ci.yml`。规则集与 Obsidian 社区目录自动审核一致；当前 0 error，仅保留 `execCommand` 1 条 warning（Android WebView 复制兜底，属 Recommendation）。
-- 新增 `scripts/test.mjs`：用 esbuild JS API 打包 `test/*.test.ts` 到 gitignore 的 `tmp/oa-test`，再显式把 `.mjs` 文件清单交给 `node --test`；`npm test` 改为调用它，Windows 与 Linux 行为一致（实测 360 项通过）。
+- 新增 `scripts/test.mjs`：用 esbuild JS API 打包 `test/*.test.ts` 到 gitignore 的 `tmp/oa-test`，再显式把 `.mjs` 文件清单交给 `node --test`；`npm test` 改为调用它，Windows 与 Linux 行为一致（实测 361 项通过）。
 - 删除 `ChatView` 的两个未使用私有字段；不引入新的运行时依赖。
 - 评估但未采纳的工具/技能：`knip`（仅用于本次排查，未加入依赖，避免锁文件膨胀）、`repomix`（整仓打包辅助阅读，按需临时使用）、`obsidian-plugin-skill` / `obsidian-dev-skills`（作为核对清单参考，不把第三方 skill 目录放进仓库）。
 

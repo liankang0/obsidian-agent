@@ -50,9 +50,16 @@ if (versions[version]) {
   process.exit(1);
 }
 versions[version] = minAppVersion;
-// 市场要求按版本号倒序的对象；key 顺序在这里就是内容
+// 市场要求按版本号倒序的对象；key 顺序在这里就是内容。
+// 必须按数字比较：字符串比较会把 0.4.10 排到 0.4.2 后面。
+const bySemverDesc = (a, b) => {
+  const pa = a.split(".").map(Number);
+  const pb = b.split(".").map(Number);
+  for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pb[i] - pa[i];
+  return 0;
+};
 const sorted = {};
-for (const k of Object.keys(versions).sort((a, b) => (a < b ? 1 : -1))) sorted[k] = versions[k];
+for (const k of Object.keys(versions).sort(bySemverDesc)) sorted[k] = versions[k];
 writeFileSync("versions.json", `${JSON.stringify(sorted, null, 2)}\n`);
 
 console.log(`已发版 ${version}：manifest.json / package.json / versions.json 三处已同步（minAppVersion=${minAppVersion}）。`);

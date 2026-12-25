@@ -4,6 +4,24 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.10] — 2026-12-25
+
+### 文档
+
+- **全部文档重写并对齐 0.4.9 现状**：`README.md` / `README.zh-CN.md` 更新版本、工具清单、设置项、连接探活与撤销说明；`docs/01` ~ `docs/09` 按当前代码修正（流式、撤销、写保护、工作区布局、`minAppVersion` 等）；`docs/08-ADR.md` 追加 ADR-013 ~ ADR-016。
+- 新增 `docs/README.md`（文档索引）、`docs/10-代码地图.md`（模块职责、落盘位置、改动落点、测试地图）、`docs/11-工程实践与工具链.md`（门禁、发版、开源项目评估）。
+
+### 工程
+
+- **接入官方 lint 规则集**：新增 `eslint.config.mjs` 与 `npm run lint`（`eslint-plugin-obsidianmd` 0.6.0，devDependencies），CI 增加 lint 步骤；当前 0 error，仅保留 `execCommand` 1 条 warning。
+- **跨平台测试执行器**：`npm test` 改为 `scripts/test.mjs`（esbuild JS API 打包 + 显式传入测试文件列表）。原脚本的 `/tmp/oa-test/*.mjs` 在 Windows 下不展开 glob，会跑出 0 项测试却返回成功。
+- **修复 `scripts/release.mjs` 版本排序**：`versions.json` 改为按 semver 数字倒序（此前字符串排序会把 `0.4.10` 排在 `0.4.2` 后面）；`test/version.test.ts` 增加顺序断言。
+- 清理 `ChatView` 两个只写不读的私有字段（`resumableRunId`、`lastRunState`）。
+
+### 验证
+
+- `npm run build` 通过，`main.js` 202,374 字节；单元测试 361 项全过；`npm run lint` 0 error。
+
 ## [0.4.9] — 2026-12-19
 
 ### 修复（消除 0.4.8 审核 Warning）
