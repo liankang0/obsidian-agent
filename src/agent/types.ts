@@ -49,8 +49,12 @@ export interface ToolResult {
 export interface Usage {
   /** 命中提示缓存的 prompt token（服务端没报就是 0/null）——省钱与否就看它 */
   cachedTokens?: number;
+  /** 写入提示缓存的 token（Anthropic cache_creation_input_tokens；OpenAI 兼容网关通常不报） */
+  cacheCreationTokens?: number;
   promptTokens: number;
   completionTokens: number;
+  /** 仅累计对象上有意义：最近一次请求发出的上下文大小（不随步骤累加） */
+  contextTokens?: number;
 }
 
 /** 一次模型调用的归一化结果 */

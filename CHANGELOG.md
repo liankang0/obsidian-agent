@@ -4,6 +4,19 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.11] — 2026-12-30
+
+### 优化（面板 token 统计改为 Claude 口径）
+
+- **不再把「每步重发总量」当用量**：面板从累加 `prompt_tokens`（10 步可累出 148K）改为显示「有效 X · 上下文 Y · 缓存 Z%」。上下文取最近一次请求的输入量（覆盖而非累加），缓存命中率按累计拆分计算。
+- **新增有效 token 估算**（`src/util/usage.ts`）：按 Claude 相对系数折算（缓存读 ×0.1 / 缓存写溢价 ×0.25 / 新增输入 ×1 / 输出 ×5），悬停可看完整拆分、当前上下文与「非实际账单」说明；这是一致口径的估算，便于对照真实账单。
+- **不改请求体**：真机实测网关已在服务端自动做前缀缓存（同任务命中率 64% → 96%+），主动插 `cache_control` 反而有改动前缀导致缓存失效的风险。`provider.ts` 只补读 `cache_creation_input_tokens`，`Usage` 增加 `cacheCreationTokens` / `contextTokens`，日志补「有效 ≈ N」。
+- 保留 `formatUsage` 与 `state.usage.promptTokens` 全量值作对照，旧 checkpoint 兼容；`docs/08-ADR.md` 追加 ADR-017。
+
+### 验证
+
+- `npm run typecheck` / `npm run lint`（0 error，1 条既有 `execCommand` warning）/ `npm test`（368 项全过，新增 `test/usage.test.ts`）/ `npm run build` 通过，`main.js` 204,695 字节。
+
 ## [0.4.10] — 2026-12-25
 
 ### 文档

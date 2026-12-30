@@ -36,6 +36,7 @@ import { SPILL_DIR } from "./spill";
 import { serializeToolResult } from "./serialize";
 import { ChatHistory } from "./history";
 import { formatUsage } from "../util/format";
+import { formatClaudeUsage, formatClaudeUsageDetail } from "../util/usage";
 import { capTurn, slimHistory } from "./trim";
 import { executeTool, type ToolContext } from "./tools";
 import type { AgentConfig, Completion, RunState, ToolCall, ToolResult } from "./types";
@@ -526,6 +527,14 @@ export const SELFTEST_STEPS: SelftestStep[] = [
       // 几万 token 的日常任务必须落在 K，而不是「0.0xx Mb」那种读不出量级的形式
       const small = formatUsage(12_345, 1_234);
       env.assert(small.startsWith("13.6K"), `1.3 万 token 应显示 13.6K，实际 ${small}`);
+      // Claude 口径：缓存命中按 0.1× 折算，上下文取最近一次请求而非累加
+      const sample = { promptTokens: 7000, cachedTokens: 6000, completionTokens: 300, contextTokens: 710 };
+      const claude = formatClaudeUsage(sample);
+      env.assert(claude === "有效 3.1K · 上下文 710 · 缓存 86%", `Claude 口径显示不对：${claude}`);
+      env.assert(
+        formatClaudeUsageDetail(sample).includes("非实际账单"),
+        "悬停明细应写明是折算估算而非实际账单",
+      );
       await env.adapter.remove(`${PLUGIN_DIR}/state/${state.runId}.json`).catch(() => undefined);
       return seen[0];
     },

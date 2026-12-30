@@ -23,6 +23,7 @@ import { AWAITING_HINT } from "./types";
 import { defaultLayout, resolveLayout, type WorkspaceLayout, type WorkspaceSettings } from "./workspace";
 import { parseProtectedPaths } from "./guard";
 import type { AgentConfig, ChatMessage, Completion, HistoryTurn, LoopEvent, RunState, Usage } from "./types";
+import { breakdownUsage } from "../util/usage";
 import { sleep } from "../util/timers";
 import { vaultConfigDir } from "../util/vaultdirs";
 
@@ -645,6 +646,7 @@ export class AgentLoop {
               (streamed.reasoningChars ? ` / 思考 ${streamed.reasoningChars} 字符` : "") +
               ` / token ${streamed.usage?.promptTokens ?? 0}+${streamed.usage?.completionTokens ?? 0}` +
               (streamed.usage?.cachedTokens ? `（缓存命中 ${streamed.usage.cachedTokens}）` : "") +
+              (streamed.usage ? ` / 有效 ≈ ${breakdownUsage(streamed.usage).effectiveTokens}` : "") +
               (streamed.maxTokensUsed ? ` / max_tokens ${streamed.maxTokensUsed}` : ""),
           );
           return streamed;
@@ -788,4 +790,9 @@ function accumulateUsage(state: RunState, usage?: Usage): void {
   state.usage.promptTokens += usage.promptTokens;
   state.usage.completionTokens += usage.completionTokens;
   if (usage.cachedTokens) state.usage.cachedTokens = (state.usage.cachedTokens ?? 0) + usage.cachedTokens;
+  if (usage.cacheCreationTokens) {
+    state.usage.cacheCreationTokens = (state.usage.cacheCreationTokens ?? 0) + usage.cacheCreationTokens;
+  }
+  // contextTokens 是「最近一次请求发出的上下文」，不是累加值：覆盖即可
+  state.usage.contextTokens = usage.promptTokens;
 }

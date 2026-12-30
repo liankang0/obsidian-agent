@@ -479,6 +479,6 @@ test("缓存命中：服务端报了 cached_tokens 就记下来并进日志（�
   const state = { usage: { promptTokens: 0, completionTokens: 0 } } as never;
   accumulateUsageForTest(state, c.usage);
   accumulateUsageForTest(state, { promptTokens: 900, completionTokens: 10, cachedTokens: 100 });
-  assert.deepEqual(state.usage, { promptTokens: 1800, completionTokens: 20, cachedTokens: 868 });
+  assert.deepEqual(state.usage, { promptTokens: 1800, completionTokens: 20, cachedTokens: 868, contextTokens: 900 });
   assert.ok(log);
 });

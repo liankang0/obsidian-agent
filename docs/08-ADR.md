@@ -257,3 +257,22 @@
 - 不新增运行时依赖，`main.js` 体积不变
 
 **替代方案**：靠人肉对照 Obsidian 审核规则（易漂移，否决）；把第三方 lint 封装进仓库脚本但不加依赖（版本不可复现，否决）。
+
+---
+
+## ADR-017 面板按 Claude 口径统计 token，不主动插 cache_control
+
+**背景**：面板一直累加每步 `prompt_tokens`，而每步都重发同一份上下文，10 步能累出 148K，看着像在狂烧 token。真机实测（`docs-private/11`）已证明网关 `api.llm.mioffice.cn` 在服务端自动做前缀缓存，同任务命中率 64% → 96%+，实际账单远低于面板数字。问题在统计口径，不在缓存缺失。
+
+**决策**：
+- **不动请求体**：不加 `cache_control` / `prompt_cache_key`，避免改动前缀导致已有自动缓存失效；`provider.ts` 只补读 `cache_creation_input_tokens`。
+- `Usage` 增加 `cacheCreationTokens` 与 `contextTokens`（最近一次请求的输入量，覆盖而非累加）；`accumulateUsage` 同步累加缓存写入字段。
+- 新增 `src/util/usage.ts`：拆分「缓存命中 / 新增输入 / 输出」，按 Claude 相对系数（缓存读 ×0.1、缓存写溢价 ×0.25、输入 ×1、输出 ×5）折算「有效 token」，面板显示「有效 X · 上下文 Y · 缓存 Z%」，悬停给完整拆分并注明是估算而非实际账单。
+- 原有 `formatUsage` 与 `state.usage.promptTokens` 保留作全量对照，旧 checkpoint 兼容。
+
+**后果**：
+- 面板数字与 Claude 的「当前上下文 + 缓存命中 + 有效用量」对齐，不再把重复发送量当用量
+- 折算系数是估算口径，各网关折扣不同，以服务商账单为准
+- 真机自检与单测覆盖拆分、折算与上下文覆盖逻辑
+
+**替代方案**：主动插 `cache_control`（实测网关已自动缓存，改动前缀有失效风险，否决）；继续削工具结果或合并步数（项目笔记已证伪，真正的大头早被服务端缓存拿走，否决）。

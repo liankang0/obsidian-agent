@@ -1,10 +1,10 @@
 import { ItemView, Notice, Platform, WorkspaceLeaf } from "obsidian";
-import { formatUsage } from "../util/format";
+import { formatClaudeUsage, formatClaudeUsageDetail } from "../util/usage";
 import { later, cancel } from "../util/timers";
 import { isSendKey } from "../util/keys";
 import { SessionModal } from "./SessionModal";
 import { changeSummary, groupChanges } from "../agent/changes";
-import type { HistoryTurn, LoopEvent, PendingQuestion, RunState } from "../agent/types";
+import type { HistoryTurn, LoopEvent, PendingQuestion, RunState, Usage } from "../agent/types";
 import type ObsidianAgentPlugin from "../main";
 
 export const VIEW_TYPE_AGENT_CHAT = "local-harness-chat";
@@ -123,7 +123,7 @@ export class ChatView extends ItemView {
     this.logEl = root.createDiv({ cls: "oa-chat__log" });
     this.statusEl = root.createDiv({ cls: "oa-status", text: "正在检测模型连接…" });
     // 实时 token 消耗，独立一行右对齐，不挤状态文字
-    this.usageEl = root.createDiv({ cls: "oa-usage", text: "0 Mb" });
+    this.usageEl = root.createDiv({ cls: "oa-usage", text: "0 · 0↑ 0↓" });
     // 「继续执行」只在打开的会话确有未跑完的存档时出现
     this.resumeEl = root.createDiv({ cls: "oa-resume" });
 
@@ -293,7 +293,7 @@ export class ChatView extends ItemView {
         );
         break;
       case "usage":
-        this.setUsage(e.usage.promptTokens, e.usage.completionTokens);
+        this.setUsage(e.usage);
         break;
 
       case "status":
@@ -303,7 +303,7 @@ export class ChatView extends ItemView {
         if (e.state.status === "awaiting_confirm") {
           // 模型用 ask_user 停了车：直接说「完成」会让用户以为活儿干完了
           this.setStatus("等你回话");
-          this.setUsage(e.state.usage.promptTokens, e.state.usage.completionTokens);
+          this.setUsage(e.state.usage);
           if (e.state.pendingQuestion) this.appendQuestionCard(e.state.pendingQuestion);
           else this.appendSummary("— 已暂停，等你的答复（回一句「按方案做」或给出修改意见即可继续）");
           break;
@@ -313,7 +313,7 @@ export class ChatView extends ItemView {
         // 之前和 assistant 共用样式，导致它被当成「上一轮的回答」混进对话历史。
         this.appendSummary(`— 运行结束，共 ${e.state.step} 步，修改 ${uniqueFiles(e.state)} 个文件`);
         this.appendChangesCard(e.state);
-        this.setUsage(e.state.usage.promptTokens, e.state.usage.completionTokens);
+        this.setUsage(e.state.usage);
         break;
       case "error":
         this.appendMessage("error", e.message);
@@ -710,7 +710,7 @@ export class ChatView extends ItemView {
   async switchTo(id: string): Promise<void> {
     this.logEl.empty();
     this.history = [];
-    this.setUsage(0, 0);
+    this.setUsage({ promptTokens: 0, completionTokens: 0 });
     this.hideResume();
     // 换了会话，旧 run 的撤销入口必须跟着失效（按钮引用也清掉）
     this.undoBtn = null;
@@ -781,14 +781,11 @@ export class ChatView extends ItemView {
     this.logEl.createDiv({ cls: "oa-msg oa-msg--summary", text });
   }
 
-  /** 刷新 token 显示：总量给 Mb，括号里给输入/输出拆分 */
-  setUsage(promptTokens: number, completionTokens: number): void {
+  /** 刷新 token 显示：按 Claude 口径给有效用量、当前上下文与缓存命中率，悬停看拆分 */
+  setUsage(usage: Usage): void {
     if (!this.usageEl) return;
-    this.usageEl.setText(formatUsage(promptTokens, completionTokens));
-    this.usageEl.setAttr(
-      "title",
-      `输入 ${promptTokens.toLocaleString()} + 输出 ${completionTokens.toLocaleString()} = ${(promptTokens + completionTokens).toLocaleString()} tokens`,
-    );
+    this.usageEl.setText(formatClaudeUsage(usage));
+    this.usageEl.setAttr("title", formatClaudeUsageDetail(usage));
   }
 
   setStatus(text: string): void {

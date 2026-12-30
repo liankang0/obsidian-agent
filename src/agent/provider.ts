@@ -239,6 +239,7 @@ export class Provider {
             promptTokens: j.usage.prompt_tokens ?? 0,
             completionTokens: j.usage.completion_tokens ?? 0,
             cachedTokens: readCached(j.usage),
+            cacheCreationTokens: readCacheCreation(j.usage),
           };
         }
         const choice = j.choices?.[0];
@@ -428,7 +429,7 @@ function parseCompletion(json: unknown): Completion {
       message?: { content?: string | null; tool_calls?: RawToolCall[] };
       finish_reason?: string;
     }>;
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    usage?: UsageWire;
     error?: { message?: string };
   };
 
@@ -453,6 +454,7 @@ function parseCompletion(json: unknown): Completion {
         promptTokens: data.usage.prompt_tokens ?? 0,
         completionTokens: data.usage.completion_tokens ?? 0,
         cachedTokens: readCached(data.usage),
+        cacheCreationTokens: readCacheCreation(data.usage),
       }
     : undefined;
 
@@ -470,11 +472,21 @@ type UsageWire = {
   completion_tokens?: number;
   prompt_tokens_details?: { cached_tokens?: number };
   cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 };
 
-/** 命中提示缓存的 token 数。没报就返回 undefined，别拿 0 冒充「未命中」 */
+/**
+ * **不改请求体加 cache_control**：真机实测网关（api.llm.mioffice.cn）已在服务端自动做前缀缓存，
+ * 同任务命中率 64% → 96%+。主动插缓存断点只会改动前缀、有让缓存失效的风险。
+ * 这里只把上游回报的缓存字段读出来，交给统计层按 Claude 口径拆分。
+ */
 function readCached(u: UsageWire): number | undefined {
   const n = u.prompt_tokens_details?.cached_tokens ?? u.cache_read_input_tokens;
+  return typeof n === "number" && n > 0 ? n : undefined;
+}
+
+function readCacheCreation(u: UsageWire): number | undefined {
+  const n = u.cache_creation_input_tokens;
   return typeof n === "number" && n > 0 ? n : undefined;
 }
 
