@@ -67,28 +67,25 @@ test("cachedTokens 超过 promptTokens 时夹紧，不产生负的新增输入",
   assert.equal(b.cacheHitRate, 1);
 });
 
-test("面板显示有效用量、当前上下文与缓存命中率", () => {
+test("面板只显示有效用量这一个核心数字，不摆缓存与上下文", () => {
   const s = formatClaudeUsage({
     promptTokens: 7000,
     cachedTokens: 6000,
     completionTokens: 300,
     contextTokens: 710,
   });
-  assert.equal(s, "有效 3.1K · 上下文 710 · 缓存 86%");
-  assert.equal(formatClaudeUsage({ promptTokens: 0, completionTokens: 0 }), "0 · 0↑ 0↓");
+  assert.equal(s, "有效 3.1K");
+  assert.equal(formatClaudeUsage({ promptTokens: 0, completionTokens: 0 }), "0");
 });
 
-test("悬停明细包含拆分与估算口径说明", () => {
+test("悬停明细只给输入/输出与折算口径说明", () => {
   const d = formatClaudeUsageDetail({
     promptTokens: 7000,
     cachedTokens: 6000,
     completionTokens: 300,
     contextTokens: 710,
   });
-  assert.ok(d.includes("当前上下文 710 tokens"));
-  assert.ok(d.includes("缓存命中 6,000（86%）+ 新增输入 1,000"));
-  assert.ok(d.includes("按 Claude 相对系数估算 ≈ 3,100 有效 token"));
-  assert.ok(d.includes("非实际账单"));
+  assert.equal(d, "累计输入 7,000 + 输出 300\n按 Claude 相对系数估算 ≈ 3,100 有效 token（估算，非实际账单）");
 });
 
 test("累积用量时上下文取最近一次请求，不随步数累加", () => {
@@ -98,5 +95,5 @@ test("累积用量时上下文取最近一次请求，不随步数累加", () =>
   assert.equal(state.usage.promptTokens, 14617);
   assert.equal(state.usage.cachedTokens, 11648);
   assert.equal(state.usage.contextTokens, 7109);
-  assert.equal(formatClaudeUsage(state.usage), "有效 4.9K · 上下文 7.1K · 缓存 80%");
+  assert.equal(formatClaudeUsage(state.usage), "有效 4.9K");
 });

@@ -1,10 +1,10 @@
 /**
- * Claude 口径的 token 拆分与有效用量估算。
+ * Claude 口径的 token 有效用量估算。
  *
  * 背景：面板以前直接累加 `prompt_tokens`，而每步都会把同一份上下文重发一遍，
  * 一个 10 步任务轻轻松松累出 148K——那个数字是「发送总量」，不是「实际用量」。
  * 上游网关已在服务端自动做前缀缓存（真机实测命中率 64% → 96%+），
- * 所以真正该看的是：当前上下文多大、多少走了缓存、多少是新增输入、多少是输出。
+ * 所以面板只显示一个折算后的「有效 token」核心数字，缓存拆分仅用于内部计算。
  *
  * 折算系数借用 Claude 的相对价格（缓存读 0.1×、缓存写 1.25×、输入 1×、输出 5×），
  * 用来把「发送总量」折算成「有效用量」；它是**估算**，不是实际账单（各网关折扣不同）。
@@ -75,28 +75,20 @@ export function breakdownUsage(usage: Usage): UsageBreakdown {
   };
 }
 
-/** 面板状态行：有效用量 + 当前上下文 + 缓存命中率（手机上一行放得下） */
+/** 面板状态行：只保留有效用量这一个核心数字（与 Claude 一样简洁，不摆缓存细节） */
 export function formatClaudeUsage(usage: Usage): string {
   const b = breakdownUsage(usage);
   if (b.promptTokens === 0 && b.completionTokens === 0 && b.contextTokens === 0) {
-    return "0 · 0↑ 0↓";
+    return "0";
   }
-  return `有效 ${formatTokens(b.effectiveTokens)} · 上下文 ${formatTokens(b.contextTokens)} · 缓存 ${Math.round(b.cacheHitRate * 100)}%`;
+  return `有效 ${formatTokens(b.effectiveTokens)}`;
 }
 
-/** 悬停明细：把拆分与折算口径完整写清楚，方便核对真实账单 */
+/** 悬停明细：只给输入/输出拆分与折算口径，缓存细节仅在内部计算时使用 */
 export function formatClaudeUsageDetail(usage: Usage): string {
   const b = breakdownUsage(usage);
-  const lines = [
-    `当前上下文 ${b.contextTokens.toLocaleString()} tokens（最近一次请求）`,
-    `累计全量输入 ${b.promptTokens.toLocaleString()}：缓存命中 ${b.cachedTokens.toLocaleString()}（${Math.round(b.cacheHitRate * 100)}%）+ 新增输入 ${b.freshInputTokens.toLocaleString()}`,
-    `累计输出 ${b.completionTokens.toLocaleString()}`,
-  ];
-  if (b.cacheCreationTokens > 0) {
-    lines.push(`累计缓存写入 ${b.cacheCreationTokens.toLocaleString()}`);
-  }
-  lines.push(
-    `按 Claude 相对系数估算 ≈ ${b.effectiveTokens.toLocaleString()} 有效 token（缓存 ×0.1 / 新增 ×1 / 输出 ×5），非实际账单`,
-  );
-  return lines.join("\n");
+  return [
+    `累计输入 ${b.promptTokens.toLocaleString()} + 输出 ${b.completionTokens.toLocaleString()}`,
+    `按 Claude 相对系数估算 ≈ ${b.effectiveTokens.toLocaleString()} 有效 token（估算，非实际账单）`,
+  ].join("\n");
 }

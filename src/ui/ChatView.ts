@@ -123,7 +123,7 @@ export class ChatView extends ItemView {
     this.logEl = root.createDiv({ cls: "oa-chat__log" });
     this.statusEl = root.createDiv({ cls: "oa-status", text: "正在检测模型连接…" });
     // 实时 token 消耗，独立一行右对齐，不挤状态文字
-    this.usageEl = root.createDiv({ cls: "oa-usage", text: "0 · 0↑ 0↓" });
+    this.usageEl = root.createDiv({ cls: "oa-usage", text: "0" });
     // 「继续执行」只在打开的会话确有未跑完的存档时出现
     this.resumeEl = root.createDiv({ cls: "oa-resume" });
 
@@ -781,7 +781,7 @@ export class ChatView extends ItemView {
     this.logEl.createDiv({ cls: "oa-msg oa-msg--summary", text });
   }
 
-  /** 刷新 token 显示：按 Claude 口径给有效用量、当前上下文与缓存命中率，悬停看拆分 */
+  /** 刷新 token 显示：只显示有效用量，悬停看折算口径 */
   setUsage(usage: Usage): void {
     if (!this.usageEl) return;
     this.usageEl.setText(formatClaudeUsage(usage));

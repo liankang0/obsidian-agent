@@ -267,11 +267,11 @@
 **决策**：
 - **不动请求体**：不加 `cache_control` / `prompt_cache_key`，避免改动前缀导致已有自动缓存失效；`provider.ts` 只补读 `cache_creation_input_tokens`。
 - `Usage` 增加 `cacheCreationTokens` 与 `contextTokens`（最近一次请求的输入量，覆盖而非累加）；`accumulateUsage` 同步累加缓存写入字段。
-- 新增 `src/util/usage.ts`：拆分「缓存命中 / 新增输入 / 输出」，按 Claude 相对系数（缓存读 ×0.1、缓存写溢价 ×0.25、输入 ×1、输出 ×5）折算「有效 token」，面板显示「有效 X · 上下文 Y · 缓存 Z%」，悬停给完整拆分并注明是估算而非实际账单。
+- 新增 `src/util/usage.ts`：拆分「缓存命中 / 新增输入 / 输出」，按 Claude 相对系数（缓存读 ×0.1、缓存写溢价 ×0.25、输入 ×1、输出 ×5）折算「有效 token」，面板只显示「有效 X」一个核心数字，缓存拆分仅用于内部计算，悬停给输入/输出与折算口径说明并注明是估算而非实际账单。
 - 原有 `formatUsage` 与 `state.usage.promptTokens` 保留作全量对照，旧 checkpoint 兼容。
 
 **后果**：
-- 面板数字与 Claude 的「当前上下文 + 缓存命中 + 有效用量」对齐，不再把重复发送量当用量
+- 面板数字与 Claude 的「有效用量」对齐，不再把重复发送量当用量，界面也不堆缓存与上下文细节
 - 折算系数是估算口径，各网关折扣不同，以服务商账单为准
 - 真机自检与单测覆盖拆分、折算与上下文覆盖逻辑
 

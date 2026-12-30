@@ -4,6 +4,17 @@
 
 格式参考 Keep a Changelog；已发布版本倒序排列。
 
+## [0.4.12] — 2026-12-30
+
+### 优化（面板收窄为仅核心信息）
+
+- 面板只显示按 Claude 相对系数折算的「有效 X」一个数字，不再并列「上下文」「缓存命中率」；悬停明细也只保留累计输入/输出与折算口径说明。缓存拆分与 `contextTokens` 仍留在内部计算与存档中，逻辑不变。
+- 更新 `test/usage.test.ts`、`src/agent/selftest-scenarios.ts` 与 `docs/08-ADR.md`（ADR-017）的显示断言与描述。
+
+### 验证
+
+- `npm run typecheck` / `npm run lint`（0 error，1 条既有 `execCommand` warning）/ `npm test`（368 项全过）/ `npm run build` 通过，`main.js` 204,002 字节。
+
 ## [0.4.11] — 2026-12-30
 
 ### 优化（面板 token 统计改为 Claude 口径）
